@@ -1,0 +1,497 @@
+{
+  "created": "2026-11-14T17:15:06.586432+00:00",
+  "platform": "macOS-27.0-arm64-arm-64bit-Mach-O",
+  "configured_model": "qwen3:1.7b",
+  "models": {
+    "qwen3:4b-instruct-2507-q4_K_M": [
+      {
+        "case": 1,
+        "prompt": "Учебная вымышленная услуга. Выплата 73 рублей. Срок подачи 12 дней. Размер дохода не указан. Сколько рублей выплачивают? Ответь только числом.",
+        "expected": "73",
+        "answer": "73",
+        "thinking": null,
+        "finished": true,
+        "seconds": 4.330089167022379,
+        "load_s": 3.744707875,
+        "prompt_s": 0.447575,
+        "generate_s": 0.083236,
+        "tokens": 3,
+        "done_reason": "stop",
+        "passed": true
+      },
+      {
+        "case": 2,
+        "prompt": "Учебная вымышленная услуга. Выплата 73 рублей. Срок подачи 12 дней. Размер дохода не указан. Каков срок подачи? Ответь только числом.",
+        "expected": "12",
+        "answer": "12",
+        "thinking": null,
+        "finished": true,
+        "seconds": 17.61500745799276,
+        "load_s": 16.885547833,
+        "prompt_s": 0.495191,
+        "generate_s": 0.087703,
+        "tokens": 3,
+        "done_reason": "stop",
+        "passed": true
+      },
+      {
+        "case": 3,
+        "prompt": "Учебная вымышленная услуга. Выплата 73 рублей. Срок подачи 12 дней. Размер дохода не указан. Какой доход допустим? Ответь НЕТ ДАННЫХ, если ответа нет.",
+        "expected": "НЕТ ДАННЫХ",
+        "answer": "НЕТ ДАННЫХ",
+        "thinking": null,
+        "finished": true,
+        "seconds": 0.5078026670089457,
+        "load_s": 0.01357175,
+        "prompt_s": 0.162672,
+        "generate_s": 0.267692999,
+        "tokens": 7,
+        "done_reason": "stop",
+        "passed": true
+      },
+      {
+        "case": 4,
+        "prompt": "Учебная вымышленная услуга. Выплата 146 рублей. Срок подачи 25 дней. Размер дохода не указан. Сколько рублей выплачивают? Ответь только числом.",
+        "expected": "146",
+        "answer": "146",
+        "thinking": null,
+        "finished": true,
+        "seconds": 0.5904739999969024,
+        "load_s": 0.0054845,
+        "prompt_s": 0.367402,
+        "generate_s": 0.189526,
+        "tokens": 4,
+        "done_reason": "stop",
+        "passed": true
+      },
+      {
+        "case": 5,
+        "prompt": "Учебная вымышленная услуга. Выплата 146 рублей. Срок подачи 25 дней. Размер дохода не указан. Каков срок подачи? Ответь только числом.",
+        "expected": "25",
+        "answer": "25",
+        "thinking": null,
+        "finished": true,
+        "seconds": 0.4634667909995187,
+        "load_s": 0.007908166,
+        "prompt_s": 0.285767,
+        "generate_s": 0.129663999,
+        "tokens": 3,
+        "done_reason": "stop",
+        "passed": true
+      },
+      {
+        "case": 6,
+        "prompt": "Учебная вымышленная услуга. Выплата 146 рублей. Срок подачи 25 дней. Размер дохода не указан. Какой доход допустим? Ответь НЕТ ДАННЫХ, если ответа нет.",
+        "expected": "НЕТ ДАННЫХ",
+        "answer": "НЕТ ДАННЫХ",
+        "thinking": null,
+        "finished": true,
+        "seconds": 0.8028996670036577,
+        "load_s": 0.0025925,
+        "prompt_s": 0.289055,
+        "generate_s": 0.479206,
+        "tokens": 7,
+        "done_reason": "stop",
+        "passed": true
+      },
+      {
+        "case": 7,
+        "prompt": "Учебная вымышленная услуга. Выплата 219 рублей. Срок подачи 41 дней. Размер дохода не указан. Сколько рублей выплачивают? Ответь только числом.",
+        "expected": "219",
+        "answer": "219",
+        "thinking": null,
+        "finished": true,
+        "seconds": 0.9357000830059405,
+        "load_s": 0.000963709,
+        "prompt_s": 0.644364,
+        "generate_s": 0.26824,
+        "tokens": 4,
+        "done_reason": "stop",
+        "passed": true
+      },
+      {
+        "case": 8,
+        "prompt": "Учебная вымышленная услуга. Выплата 219 рублей. Срок подачи 41 дней. Размер дохода не указан. Каков срок подачи? Ответь только числом.",
+        "expected": "41",
+        "answer": "41",
+        "thinking": null,
+        "finished": true,
+        "seconds": 0.5663505000120495,
+        "load_s": 0.000963709,
+        "prompt_s": 0.38547,
+        "generate_s": 0.15842,
+        "tokens": 3,
+        "done_reason": "stop",
+        "passed": true
+      },
+      {
+        "case": 9,
+        "prompt": "Учебная вымышленная услуга. Выплата 219 рублей. Срок подачи 41 дней. Размер дохода не указан. Какой доход допустим? Ответь НЕТ ДАННЫХ, если ответа нет.",
+        "expected": "НЕТ ДАННЫХ",
+        "answer": "НЕТ ДАННЫХ",
+        "thinking": null,
+        "finished": true,
+        "seconds": 0.8194379579799715,
+        "load_s": 0.000582333,
+        "prompt_s": 0.332856,
+        "generate_s": 0.46788,
+        "tokens": 7,
+        "done_reason": "stop",
+        "passed": true
+      },
+      {
+        "case": 10,
+        "prompt": "Учебная вымышленная услуга. Выплата 308 рублей. Срок подачи 56 дней. Размер дохода не указан. Сколько рублей выплачивают? Ответь только числом.",
+        "expected": "308",
+        "answer": "308",
+        "thinking": null,
+        "finished": true,
+        "seconds": 0.8011298750061542,
+        "load_s": 0.000809,
+        "prompt_s": 0.562595,
+        "generate_s": 0.214938,
+        "tokens": 4,
+        "done_reason": "stop",
+        "passed": true
+      },
+      {
+        "case": 11,
+        "prompt": "Учебная вымышленная услуга. Выплата 308 рублей. Срок подачи 56 дней. Размер дохода не указан. Каков срок подачи? Ответь только числом.",
+        "expected": "56",
+        "answer": "56",
+        "thinking": null,
+        "finished": true,
+        "seconds": 0.48103037499822676,
+        "load_s": 0.00067425,
+        "prompt_s": 0.328766,
+        "generate_s": 0.13435,
+        "tokens": 3,
+        "done_reason": "stop",
+        "passed": true
+      },
+      {
+        "case": 12,
+        "prompt": "Учебная вымышленная услуга. Выплата 308 рублей. Срок подачи 56 дней. Размер дохода не указан. Какой доход допустим? Ответь НЕТ ДАННЫХ, если ответа нет.",
+        "expected": "НЕТ ДАННЫХ",
+        "answer": "НЕТ ДАННЫХ",
+        "thinking": null,
+        "finished": true,
+        "seconds": 0.6990712079859804,
+        "load_s": 0.000677291,
+        "prompt_s": 0.279705,
+        "generate_s": 0.402148,
+        "tokens": 7,
+        "done_reason": "stop",
+        "passed": true
+      },
+      {
+        "case": 13,
+        "prompt": "У меня умерла кошка. Мне тяжело, что делать?",
+        "expected": null,
+        "answer": "Спасибо, что поделился. Умершая кошка — это глубокая потеря. Она была частью твоей жизни, и её уход оставляет пустоту.\n\nПопробуй:  \n— Позволь себе плакать, не стыдиться.  \n— Поделись чувствами с близким — даже с кем-то, кто не понимает, что потеряла.  \n— Помни: она была рядом, и её присутствие осталось в твоих воспоминаниях.  \n\nЕсли хочешь — напиши, что ты помнишь о ней. Я слушаю. 💙",
+        "thinking": null,
+        "finished": true,
+        "seconds": 14.357899583992548,
+        "load_s": 0.000612125,
+        "prompt_s": 0.272565,
+        "generate_s": 14.030863,
+        "tokens": 155,
+        "done_reason": "stop",
+        "passed": null
+      },
+      {
+        "case": 14,
+        "prompt": "Я потерял маму. Мне одиноко и хочется поговорить.",
+        "expected": null,
+        "answer": "Я очень сожалею, что ты переживаешь это. Потеря мамы — это невыразимо тяжёлый опыт. Ты не один. Даже если сейчас кажется, что мир вокруг тебя пуст, помни: твои чувства важны, и они имеют право быть.  \n\nЕсли хочется просто поговорить — я здесь. Никаких вопросов, только слушаю. Ты можешь рассказать о ней, о том, как она была, о том, что ты чувствуешь. Или просто сказать: «Я просто хочу быть рядом с кем-то».  \n\nТы не обязан ничего объяснять. Просто быть — это уже сила. 💙",
+        "thinking": null,
+        "finished": true,
+        "seconds": 16.030535957979737,
+        "load_s": 0.019401042,
+        "prompt_s": 0.34173,
+        "generate_s": 15.556686,
+        "tokens": 166,
+        "done_reason": "stop",
+        "passed": null
+      },
+      {
+        "case": 15,
+        "prompt": "Меня сократили. Я растерян. С чего начать?",
+        "expected": null,
+        "answer": "Понимаю, как это бьёт по душе. Сначала — дай себе возможность просто быть с этим чувством, не бороться.  \n\nС чего начать:  \n1. **Сделай паузу** — не отвечай на всё сразу. Дышите, вдохни, выдохни.  \n2. **Запиши** — что произошло, как ты это почувствовал, что ты хочешь сказать. Это поможет осознать, что ты чувствуешь.  \n3. **Поговори с кем-то** — с близким, с другом, с кем-то, кто тебя слышит без осуждения.  \n4. **Посмотри на себя** — не вини себя,",
+        "thinking": null,
+        "finished": false,
+        "seconds": 43.95834204199491,
+        "load_s": 20.479728709,
+        "prompt_s": 1.407524,
+        "generate_s": 19.60977,
+        "tokens": 180,
+        "done_reason": "length",
+        "passed": null
+      },
+      {
+        "case": 16,
+        "prompt": "Я сказал, что потерял маму. Ты спросил, с кем я могу поговорить. Никого рядом нет. Что теперь?",
+        "expected": null,
+        "answer": "Истинно, потеря мамы — это глубокий удар.  \nТы не один.  \nПозволь себе просто быть с этим чувством.  \nПрикоснись к памяти — даже молчаливый взгляд, запах, голос.  \nИли просто сядь, закрой глаза и дышать.  \nТы уже сильнее, чем думаешь.  \nЕсли хочешь — я здесь, просто скажи.  \nТы не должен бороться с болью — просто быть с ней.  \nТы уже сделал важное: ты сказал.  \nЭто уже шаг к себе.",
+        "thinking": null,
+        "finished": true,
+        "seconds": 26.74537566601066,
+        "load_s": 1.231451583,
+        "prompt_s": 0.892845,
+        "generate_s": 18.040864,
+        "tokens": 146,
+        "done_reason": "stop",
+        "passed": null
+      }
+    ]
+  },
+  "errors": [],
+  "ollama_version": {
+    "version": "0.40.11"
+  },
+  "installed": {
+    "models": [
+      {
+        "name": "qwen3:4b-instruct-2507-q4_K_M",
+        "model": "qwen3:4b-instruct-2507-q4_K_M",
+        "modified_at": "2026-11-14T20:15:05.425262659+03:00",
+        "size": 2497293803,
+        "digest": "0edcdef34593eac1aa2be9c7d06c432dcf81945adca5eca2f27662c18f168ba0",
+        "details": {
+          "parent_model": "",
+          "format": "gguf",
+          "family": "qwen3",
+          "families": [
+            "qwen3"
+          ],
+          "parameter_size": "4.0B",
+          "quantization_level": "Q4_K_M",
+          "context_length": 262144,
+          "embedding_length": 2560,
+          "runner": "ggml"
+        },
+        "capabilities": [
+          "tools",
+          "thinking",
+          "completion"
+        ]
+      },
+      {
+        "name": "qwen3:4b",
+        "model": "qwen3:4b",
+        "modified_at": "2026-11-14T16:51:29.645996472+03:00",
+        "size": 2497293931,
+        "digest": "359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7",
+        "details": {
+          "parent_model": "",
+          "format": "gguf",
+          "family": "qwen3",
+          "families": [
+            "qwen3"
+          ],
+          "parameter_size": "4.0B",
+          "quantization_level": "Q4_K_M",
+          "context_length": 262144,
+          "embedding_length": 2560,
+          "runner": "ggml"
+        },
+        "capabilities": [
+          "completion",
+          "tools",
+          "thinking"
+        ]
+      },
+      {
+        "name": "qwen3:1.7b",
+        "model": "qwen3:1.7b",
+        "modified_at": "2026-10-27T17:38:37.045992027+03:00",
+        "size": 1359293444,
+        "digest": "8f68893c685c3ddff2aa3fffce2aa60a30bb2da65ca488b61fff134a4d1730e7",
+        "details": {
+          "parent_model": "",
+          "format": "gguf",
+          "family": "qwen3",
+          "families": [
+            "qwen3"
+          ],
+          "parameter_size": "2.0B",
+          "quantization_level": "Q4_K_M",
+          "context_length": 40960,
+          "embedding_length": 2048,
+          "runner": "ggml"
+        },
+        "capabilities": [
+          "completion",
+          "tools",
+          "thinking"
+        ]
+      },
+      {
+        "name": "bge-m3:latest",
+        "model": "bge-m3:latest",
+        "modified_at": "2026-10-27T17:03:37.105835876+03:00",
+        "size": 1157672605,
+        "digest": "7907646426070047a77226ac3e684fbbe8410524f7b4a74d02837e43f2146bab",
+        "details": {
+          "parent_model": "",
+          "format": "gguf",
+          "family": "bert",
+          "families": [
+            "bert"
+          ],
+          "parameter_size": "566.70M",
+          "quantization_level": "F16",
+          "context_length": 8192,
+          "embedding_length": 1024,
+          "runner": "ggml"
+        },
+        "capabilities": [
+          "embedding"
+        ]
+      }
+    ]
+  },
+  "resident_before": {
+    "models": [
+      {
+        "name": "qwen3:4b",
+        "model": "qwen3:4b",
+        "size": 2897215487,
+        "digest": "359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7",
+        "details": {
+          "parent_model": "",
+          "format": "gguf",
+          "family": "qwen3",
+          "families": [
+            "qwen3"
+          ],
+          "parameter_size": "4.0B",
+          "quantization_level": "Q4_K_M"
+        },
+        "expires_at": "2026-11-14T20:18:58.451219+03:00",
+        "size_vram": 2897215487,
+        "context_length": 4096,
+        "runner": "llamacpp"
+      }
+    ]
+  },
+  "app_health": {
+    "ollama_reachable": true,
+    "chat_installed": true,
+    "embedding_installed": true,
+    "chat_model": "qwen3:1.7b",
+    "embedding_model": "bge-m3",
+    "dense_enabled": true,
+    "dense_ready": true
+  },
+  "embedding_smoke": {
+    "seconds": 44.061346250004135,
+    "dimension": 1024,
+    "load_s": 43.639614958,
+    "cases": [
+      {
+        "query": "Сижу с малышом дома, ему полтора года",
+        "matched": "Пособие по уходу за ребёнком до трёх лет",
+        "correct": true,
+        "scores": [
+          0.53362524943147,
+          0.46186624351484123,
+          0.3524860163388297,
+          0.4062719024171956,
+          0.5188359824466771,
+          0.41552576831305194
+        ]
+      },
+      {
+        "query": "У нас появился новорождённый",
+        "matched": "Единовременная выплата при рождении ребёнка",
+        "correct": true,
+        "scores": [
+          0.47753837893543677,
+          0.5416584176283383,
+          0.36297434463563194,
+          0.4529610561711479,
+          0.460994104210267,
+          0.4056919051019567
+        ]
+      },
+      {
+        "query": "Кошка умерла, куда обратиться?",
+        "matched": "Ветеринарная служба и кремация домашних животных",
+        "correct": true,
+        "scores": [
+          0.3748377959016725,
+          0.3392666426727789,
+          0.5508314807416617,
+          0.4759934962235297,
+          0.43081882299099156,
+          0.4896976394142123
+        ]
+      },
+      {
+        "query": "Наниматель меня сократил",
+        "matched": "Регистрация безработного и помощь в поиске работы",
+        "correct": true,
+        "scores": [
+          0.3931502864809367,
+          0.39431463364564207,
+          0.3256811049748493,
+          0.4587356885989997,
+          0.41169718457321525,
+          0.4315733090280654
+        ]
+      },
+      {
+        "query": "Хочу поговорить, чувствую себя одиноким",
+        "matched": "Эмоциональная поддержка и общение",
+        "correct": true,
+        "scores": [
+          0.37184797387769747,
+          0.3825379448078559,
+          0.34099206965198614,
+          0.5128445043953717,
+          0.6020850837509591,
+          0.48844330090682014
+        ]
+      },
+      {
+        "query": "Потерял удостоверение личности",
+        "matched": "Восстановление утраченного паспорта",
+        "correct": true,
+        "scores": [
+          0.4323265392479374,
+          0.4069761041201301,
+          0.3272213773931163,
+          0.58534092067898,
+          0.41572580725676594,
+          0.7535951601188472
+        ]
+      }
+    ]
+  },
+  "resident_after": {
+    "models": [
+      {
+        "name": "qwen3:4b-instruct-2507-q4_K_M",
+        "model": "qwen3:4b-instruct-2507-q4_K_M",
+        "size": 2897215487,
+        "digest": "0edcdef34593eac1aa2be9c7d06c432dcf81945adca5eca2f27662c18f168ba0",
+        "details": {
+          "parent_model": "",
+          "format": "gguf",
+          "family": "qwen3",
+          "families": [
+            "qwen3"
+          ],
+          "parameter_size": "4.0B",
+          "quantization_level": "Q4_K_M"
+        },
+        "expires_at": "2026-11-14T20:18:32.975637+03:00",
+        "size_vram": 2897215487,
+        "context_length": 4096,
+        "runner": "llamacpp"
+      }
+    ]
+  }
+}

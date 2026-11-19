@@ -1,0 +1,9 @@
+{
+  "created": "2026-11-14T13:31:59.682737+00:00",
+  "platform": "macOS-27.0-arm64-arm-64bit-Mach-O",
+  "configured_model": "qwen3:1.7b",
+  "models": {},
+  "errors": [
+    "[Errno 1] Operation not permitted"
+  ]
+}
