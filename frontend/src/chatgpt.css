@@ -1,5 +1,5 @@
 /* Окно ИИ-чата (страница #/chat) в раскладке ChatGPT: боковая панель, колонка сообщений 768 px,
-   пузырь только у вопроса пользователя, составно�� поле ввода-«таблетка».
+   пузырь только у вопроса пользователя, составное поле ввода-«таблетка».
    Логотип Veda и палитра ДаРэчы (кобальт #233883, фон #f2f4fa, акцент #5a4bf2) сохранены.
    Киоск (не page-режим) не затрагивается. Подключается последним. */
 
@@ -177,20 +177,20 @@
   }
 }
 
-/* Ответ: без пузыря, круглый аватар с логотипом Veda слева. */
+/* Ответ: без пузыря, логотип Veda слева без рамки и круга. */
 .asst.chat-page .msg-bot {
   max-width: 100%;
-  padding: 0 0 0 44px;
+  padding: 0 0 0 60px;
 }
 
 .asst.chat-page .msg-bot::before {
   left: 0;
-  top: 0;
-  width: 28px;
-  height: 28px;
-  background: var(--veda) center / 18px no-repeat, #ffffff;
-  border: 1px solid var(--cg-line);
-  border-radius: 50%;
+  top: -8px;
+  width: 44px;
+  height: 44px;
+  background: var(--veda) center / contain no-repeat;
+  border: 0;
+  border-radius: 0;
 }
 
 .asst.chat-page .msg-text {
