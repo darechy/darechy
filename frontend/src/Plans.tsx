@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 
 import {
@@ -56,7 +56,7 @@ function progress(plan: Plan, catalog: Service[]) {
   return { total, count, percent: total ? Math.round((count / total) * 100) : 0 };
 }
 
-export default function PlansPage() {
+export default function PlansPage({ register = false }: { register?: boolean }) {
   const { lang } = useT();
   const be = lang === 'be';
   const tx = (ru: string, bel: string) => (be ? bel : ru);
@@ -71,9 +71,22 @@ export default function PlansPage() {
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [question, setQuestion] = useState('');
-  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [mode, setMode] = useState<'login' | 'register'>(register ? 'register' : 'login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const accountRef = useRef<HTMLElement | null>(null);
+  const emailRef = useRef<HTMLInputElement | null>(null);
+
+  // Кнопка «Регистрация» ведёт сюда: открываем форму регистрации и ставим курсор в поле e-mail.
+  useEffect(() => {
+    if (!register) return;
+    setMode('register');
+    const frame = requestAnimationFrame(() => {
+      accountRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      emailRef.current?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [register]);
 
   // Вход по сохранённому токену.
   useEffect(() => {
@@ -286,7 +299,7 @@ export default function PlansPage() {
               <label id='plan-q-label' htmlFor='plan-q'>
                 {tx('Что вам нужно оформить?', 'Што вам трэба аформіць?')}
               </label>
-              <div className='askbox-row'>
+              <div className='plan-field'>
                 <input
                   id='plan-q'
                   value={question}
@@ -294,7 +307,7 @@ export default function PlansPage() {
                   placeholder={tx('Например: родился ребёнок', 'Напрыклад: нарадзіўся дзіця')}
                   autoComplete='off'
                 />
-                <button className='btn btn-primary btn-lg' type='submit' disabled={busy || !question.trim()}>
+                <button className='btn btn-primary' type='submit' disabled={busy || !question.trim()}>
                   {busy ? tx('Составляю…', 'Складаю…') : tx('Составить план', 'Скласці план')}
                 </button>
               </div>
@@ -434,8 +447,10 @@ export default function PlansPage() {
         </div>
 
         <aside className='plan-side'>
-          <section className='plan-box plan-account' aria-labelledby='plan-acc'>
-            <h2 id='plan-acc'>{user ? tx('Аккаунт', 'Акаўнт') : tx('Сохранить в аккаунт', 'Захаваць у акаўнт')}</h2>
+          <section className='plan-box plan-account' aria-labelledby='plan-acc' ref={accountRef}>
+            <h2 id='plan-acc'>
+              {user ? tx('Аккаунт', 'Акаўнт') : mode === 'register' ? tx('Регистрация', 'Рэгістрацыя') : tx('Вход', 'Уваход')}
+            </h2>
             {user ? (
               <>
                 <p className='plan-who'>
@@ -458,7 +473,13 @@ export default function PlansPage() {
                 <form className='plan-auth-form' onSubmit={(event) => void submitAuth(event)}>
                   <label>
                     E-mail
-                    <input type='email' autoComplete='email' value={email} onChange={(event) => setEmail(event.target.value)} />
+                    <input
+                      ref={emailRef}
+                      type='email'
+                      autoComplete='email'
+                      value={email}
+                      onChange={(event) => setEmail(event.target.value)}
+                    />
                   </label>
                   <label>
                     {tx('Пароль (от 8 символов)', 'Пароль (ад 8 сімвалаў)')}

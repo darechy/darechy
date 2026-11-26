@@ -4,7 +4,7 @@ import { flushSync } from 'react-dom';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import Assistant, { type AssistantRequest } from './Assistant';
-import { fetchServices, fetchSituations, type Service } from './api';
+import { fetchServices, fetchSituations, getToken, type Service } from './api';
 import { localizeService } from './catalog_be';
 import { AppCtx, type OpenAssistantOptions } from './context';
 import { useAsync, type AsyncState } from './hooks';
@@ -144,6 +144,9 @@ function Shell() {
 
   const ctx = useMemo(() => ({ services, situations, openAssistant, kiosk: KIOSK }), [services, situations, openAssistant]);
 
+  // Вошедшему пользователю кнопку регистрации не показываем.
+  const signedIn = Boolean(getToken());
+
   return (
     <AppCtx.Provider value={ctx}>
       {KIOSK ? (
@@ -163,7 +166,7 @@ function Shell() {
                 <a href='#/situations'>{t('nav_situations')}</a>
                 <a href='#/news'>{lang === 'be' ? 'Навіны' : 'Новости'}</a>
                 <a href='#/services'>{t('nav_services')}</a>
-                <a className='nav-plan' href='#/plan'>Мой план</a>
+                <a className='nav-plan' href='#/plan'>{lang === 'be' ? 'Мой план' : 'Мой план'}</a>
                 <div className='lang' role='group' aria-label='language'>
                   {(['ru', 'be'] as Lang[]).map((code) => (
                     <button key={code} type='button' aria-pressed={lang === code} onClick={() => setLang(code)}>
@@ -171,6 +174,11 @@ function Shell() {
                     </button>
                   ))}
                 </div>
+                {!signedIn && (
+                  <a className='btn btn-primary nav-reg' href='#/plan/register'>
+                    {lang === 'be' ? 'Рэгістрацыя' : 'Регистрация'}
+                  </a>
+                )}
                 <button className='btn btn-primary nav-ask' type='button' onClick={() => openAssistant()}>
                   {t('nav_ask')}
                 </button>
@@ -181,11 +189,26 @@ function Shell() {
             {route.name === 'home' && (
               <>
                 <Home />
+                {!signedIn && (
+                  <section className='wrap reg-cta' aria-labelledby='reg-cta-h'>
+                    <div>
+                      <h2 id='reg-cta-h'>{lang === 'be' ? 'Захавайце свой план' : 'Сохраните свой план'}</h2>
+                      <p>
+                        {lang === 'be'
+                          ? 'Рэгістрацыя неабавязковая. З акаўнтам планы і адзнакі пра дакументы даступныя з любой прылады.'
+                          : 'Регистрация необязательна. С аккаунтом планы и отметки о документах доступны с любого устройства.'}
+                      </p>
+                    </div>
+                    <a className='btn btn-primary btn-lg' href='#/plan/register'>
+                      {lang === 'be' ? 'Зарэгістравацца' : 'Зарегистрироваться'}
+                    </a>
+                  </section>
+                )}
                 <NearbyMap lang={lang} />
               </>
             )}
             {route.name === 'news' && <News lang={lang} />}
-            {route.name === 'plan' && <PlansPage />}
+            {route.name === 'plan' && <PlansPage register={route.register} />}
             {route.name === 'situation' && <SituationPage id={route.id} />}
             {route.name === 'service' && <ServicePage id={route.id} />}
             {route.name === 'notfound' && <NotFound />}
