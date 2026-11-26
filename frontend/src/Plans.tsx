@@ -19,8 +19,8 @@ import {
   type Service,
 } from './api';
 import { AppCtx } from './context';
-import { useT } from './i18n';
-import { Icon } from './icons';
+import { SITUATIONS, useT } from './i18n';
+import { Icon, situationIcon } from './icons';
 
 const LOCAL_KEY = 'darechy:plans:v1';
 
@@ -71,6 +71,7 @@ export default function PlansPage() {
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [question, setQuestion] = useState('');
+  const [mode, setMode] = useState<'login' | 'register'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
 
@@ -219,7 +220,8 @@ export default function PlansPage() {
     writeLocal(failed);
   };
 
-  const submitAuth = async (mode: 'login' | 'register') => {
+  const submitAuth = async (event: FormEvent) => {
+    event.preventDefault();
     setError('');
     if (!email.includes('@')) {
       setError(tx('Введите e-mail', 'Увядзіце e-mail'));
@@ -255,182 +257,240 @@ export default function PlansPage() {
     setPlans(readLocal());
   };
 
-  const situationList = situations.kind === 'ok' ? situations.data : [];
+  const routes = (situations.kind === 'ok' ? situations.data : []).map((situation) => {
+    const meta = SITUATIONS.find((entry) => entry.id === situation.id);
+    return { id: situation.id, title: meta ? meta[lang].title : situation.title, serviceIds: situation.service_ids };
+  });
 
   return (
     <section className='wrap section plan-page'>
       <a className='plan-back' href='#/'>
         <Icon name='back' size={18} /> {tx('На главную', 'На галоўную')}
       </a>
+
       <header className='plan-head'>
-        <h1 className='page-title'>Мой план</h1>
+        <p className='eyebrow'>{tx('План действий', 'План дзеянняў')}</p>
+        <h1 className='page-title'>{tx('Мой план', 'Мой план')}</h1>
         <p className='lead'>
           {tx(
-            'ИИ подберёт услуги под вашу ситуацию, а вы отмечаете, какие документы уже собраны.',
-            'ШІ падбярэ паслугі пад вашу сітуацыю, а вы адзначаеце, якія дакументы ўжо сабраны.',
+            'Опишите ситуацию — ИИ подберёт услуги. Дальше отмечайте документы, которые уже собрали.',
+            'Апішыце сітуацыю — ШІ падбярэ паслугі. Далей адзначайце дакументы, якія ўжо сабралі.',
           )}
         </p>
       </header>
 
-      <details className='plan-auth'>
-        <summary>
-          {user
-            ? `${tx('Вы вошли как', 'Вы ўвайшлі як')} ${user.email}`
-            : tx('Аккаунт (необязательно)', 'Акаўнт (неабавязкова)')}
-        </summary>
-        <p className='muted'>
-          {tx(
-            'Без аккаунта план хранится только в этом браузере. С аккаунтом он сохраняется в базе и доступен с любого устройства. Мы храним только e-mail и хеш пароля.',
-            'Без акаўнта план захоўваецца толькі ў гэтым браўзеры. З акаўнтам ён захоўваецца ў базе і даступны з любой прылады. Мы захоўваем толькі e-mail і хэш пароля.',
-          )}
-        </p>
-        {user ? (
-          <button className='btn btn-outline' type='button' onClick={() => void signOut()}>
-            {tx('Выйти', 'Выйсці')}
-          </button>
-        ) : (
-          <form
-            className='plan-auth-form'
-            onSubmit={(event) => {
-              event.preventDefault();
-              void submitAuth('login');
-            }}
-          >
-            <label>
-              E-mail
-              <input type='email' autoComplete='email' value={email} onChange={(event) => setEmail(event.target.value)} />
-            </label>
-            <label>
-              {tx('Пароль (от 8 символов)', 'Пароль (ад 8 сімвалаў)')}
-              <input
-                type='password'
-                autoComplete='current-password'
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-              />
-            </label>
-            <div className='plan-row'>
-              <button className='btn btn-primary' type='submit' disabled={busy}>
-                {tx('Войти', 'Увайсці')}
-              </button>
-              <button className='btn btn-outline' type='button' disabled={busy} onClick={() => void submitAuth('register')}>
-                {tx('Создать аккаунт', 'Стварыць акаўнт')}
-              </button>
-            </div>
-          </form>
-        )}
-      </details>
-
-      <form className='plan-ask' onSubmit={(event) => void generate(event)}>
-        <label htmlFor='plan-q'>{tx('Опишите ситуацию', 'Апішыце сітуацыю')}</label>
-        <div className='askbox-row'>
-          <input
-            id='plan-q'
-            value={question}
-            onChange={(event) => setQuestion(event.target.value)}
-            placeholder={tx('Например: родился ребёнок, что оформить?', 'Напрыклад: нарадзіўся дзіця, што аформіць?')}
-            autoComplete='off'
-          />
-          <button className='btn btn-primary btn-lg' type='submit' disabled={busy || !question.trim()}>
-            {busy ? tx('Составляю…', 'Складаю…') : tx('Составить план', 'Скласці план')}
-          </button>
-        </div>
-      </form>
-
-      {situationList.length > 0 && (
-        <div className='plan-situations'>
-          <p className='muted'>{tx('Или возьмите готовый маршрут:', 'Або вазьміце гатовы маршрут:')}</p>
-          <ul className='chips'>
-            {situationList.map((situation) => (
-              <li key={situation.id}>
-                <button
-                  className='chip'
-                  type='button'
-                  disabled={busy}
-                  onClick={() => void fromSituation(situation.title, situation.service_ids)}
-                >
-                  {situation.title}
+      <div className='plan-grid'>
+        <div className='plan-main'>
+          <section className='plan-box plan-build' aria-labelledby='plan-q-label'>
+            <form onSubmit={(event) => void generate(event)}>
+              <label id='plan-q-label' htmlFor='plan-q'>
+                {tx('Что вам нужно оформить?', 'Што вам трэба аформіць?')}
+              </label>
+              <div className='askbox-row'>
+                <input
+                  id='plan-q'
+                  value={question}
+                  onChange={(event) => setQuestion(event.target.value)}
+                  placeholder={tx('Например: родился ребёнок', 'Напрыклад: нарадзіўся дзіця')}
+                  autoComplete='off'
+                />
+                <button className='btn btn-primary btn-lg' type='submit' disabled={busy || !question.trim()}>
+                  {busy ? tx('Составляю…', 'Складаю…') : tx('Составить план', 'Скласці план')}
                 </button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+              </div>
+            </form>
 
-      {error && (
-        <p className='status status-error' role='alert'>
-          {error}
-        </p>
-      )}
-      {note && <p className='plan-note'>{note}</p>}
-
-      {!ready ? (
-        <p className='status'>{tx('Загрузка…', 'Загрузка…')}</p>
-      ) : plans.length === 0 ? (
-        <p className='muted'>{tx('Планов пока нет.', 'Планаў пакуль няма.')}</p>
-      ) : (
-        <div className='plan-list'>
-          {plans.map((plan) => {
-            const stats = progress(plan, catalog);
-            return (
-              <article className='plan-card' key={plan.id}>
-                <header className='plan-card-head'>
-                  <div>
-                    <h2>{plan.title}</h2>
-                    <p className='muted'>
-                      {new Date(plan.created_at).toLocaleDateString(be ? 'be-BY' : 'ru-RU')} · {stats.count}/{stats.total}{' '}
-                      {tx('собрано', 'сабрана')}
-                    </p>
-                  </div>
-                  <button className='btn btn-outline' type='button' onClick={() => void removePlan(plan)}>
-                    {tx('Удалить план', 'Выдаліць план')}
-                  </button>
-                </header>
-                <div className='progress' role='progressbar' aria-valuenow={stats.percent} aria-valuemin={0} aria-valuemax={100}>
-                  <span style={{ width: `${stats.percent}%` }} />
+            {routes.length > 0 && (
+              <>
+                <p className='plan-sub'>{tx('Или возьмите готовый маршрут', 'Або вазьміце гатовы маршрут')}</p>
+                <div className='plan-routes'>
+                  {routes.map((route) => (
+                    <button
+                      key={route.id}
+                      className='plan-route'
+                      type='button'
+                      disabled={busy}
+                      onClick={() => void fromSituation(route.title, route.serviceIds)}
+                    >
+                      <span className='plan-route-ic'>
+                        <Icon name={situationIcon(route.id)} size={20} />
+                      </span>
+                      <span>{route.title}</span>
+                    </button>
+                  ))}
                 </div>
-                {plan.services.map((item) => {
-                  const service = catalog.find((entry) => entry.id === item.service_id);
-                  return (
-                    <section className='plan-service' key={item.service_id}>
-                      <h3>
-                        {service ? (
-                          <a href={`#/service/${encodeURIComponent(service.id)}`}>{service.title}</a>
-                        ) : (
-                          item.service_id
-                        )}
-                      </h3>
-                      {service && (
-                        <ul className='checklist'>
-                          {service.checklist.map((row, index) => {
-                            const checked = item.done.includes(index);
-                            return (
-                              <li key={index} className={checked ? 'is-done' : ''}>
-                                <label>
-                                  <input
-                                    type='checkbox'
-                                    checked={checked}
-                                    onChange={() => void toggleItem(plan, item.service_id, index)}
-                                  />
-                                  <span className='box' aria-hidden='true' />
-                                  <span>
-                                    <strong>{row.item}</strong>
-                                    <small>{row.where}</small>
-                                  </span>
-                                </label>
-                              </li>
-                            );
-                          })}
-                        </ul>
-                      )}
-                    </section>
-                  );
-                })}
-              </article>
-            );
-          })}
+              </>
+            )}
+          </section>
+
+          {error && (
+            <p className='status status-error' role='alert'>
+              {error}
+            </p>
+          )}
+          {note && (
+            <div className='plan-note'>
+              <span className='plan-note-tag'>{tx('Ответ ИИ', 'Адказ ШІ')}</span>
+              <p>{note}</p>
+            </div>
+          )}
+
+          {!ready ? (
+            <p className='status'>{tx('Загрузка…', 'Загрузка…')}</p>
+          ) : plans.length === 0 ? (
+            <div className='plan-empty'>
+              <h2>{tx('Планов пока нет', 'Планаў пакуль няма')}</h2>
+              <p>
+                {tx(
+                  'Напишите, что нужно оформить, или выберите готовый маршрут выше — план появится здесь.',
+                  'Напішыце, што трэба аформіць, або абярыце гатовы маршрут вышэй — план з’явіцца тут.',
+                )}
+              </p>
+            </div>
+          ) : (
+            <div className='plan-list'>
+              <p className='plan-pill'>
+                <Icon name='doc' size={14} />
+                {user ? tx('Сохранено в вашем аккаунте', 'Захавана ў вашым акаўнце') : tx('Хранится только в этом браузере', 'Захоўваецца толькі ў гэтым браўзеры')}
+              </p>
+              {plans.map((plan) => {
+                const stats = progress(plan, catalog);
+                return (
+                  <article className='plan-card' key={plan.id}>
+                    <header className='plan-card-head'>
+                      <div>
+                        <h2>{plan.title}</h2>
+                        <p className='muted'>
+                          {new Date(plan.created_at).toLocaleDateString(be ? 'be-BY' : 'ru-RU')} · {tx('услуг', 'паслуг')}: {plan.services.length}
+                        </p>
+                      </div>
+                      <button className='plan-del' type='button' onClick={() => void removePlan(plan)}>
+                        {tx('Удалить', 'Выдаліць')}
+                      </button>
+                    </header>
+
+                    <div className='plan-meter'>
+                      <div className='progress' role='progressbar' aria-valuenow={stats.percent} aria-valuemin={0} aria-valuemax={100}>
+                        <span style={{ width: `${stats.percent}%` }} />
+                      </div>
+                      <span className='plan-meter-txt'>
+                        {stats.count} {tx('из', 'з')} {stats.total} {tx('документов собрано', 'дакументаў сабрана')}
+                      </span>
+                    </div>
+
+                    <ol className='plan-steps'>
+                      {plan.services.map((item, position) => {
+                        const service = catalog.find((entry) => entry.id === item.service_id);
+                        const size = service?.checklist.length ?? 0;
+                        const got = item.done.filter((index) => index < size).length;
+                        return (
+                          <li className='plan-step' key={item.service_id}>
+                            <span className='plan-step-n'>{position + 1}</span>
+                            <details open={position === 0}>
+                              <summary>
+                                <span className='plan-step-title'>{service ? service.title : item.service_id}</span>
+                                <span className={`plan-step-count${size > 0 && got === size ? ' is-full' : ''}`}>
+                                  {got}/{size}
+                                </span>
+                              </summary>
+                              {service && (
+                                <>
+                                  <ul className='checklist'>
+                                    {service.checklist.map((row, index) => {
+                                      const checked = item.done.includes(index);
+                                      return (
+                                        <li key={index} className={checked ? 'is-done' : ''}>
+                                          <label>
+                                            <input
+                                              type='checkbox'
+                                              checked={checked}
+                                              onChange={() => void toggleItem(plan, item.service_id, index)}
+                                            />
+                                            <span className='box' aria-hidden='true' />
+                                            <span>
+                                              <strong>{row.item}</strong>
+                                              <small>{row.where}</small>
+                                            </span>
+                                          </label>
+                                        </li>
+                                      );
+                                    })}
+                                  </ul>
+                                  <a className='plan-open' href={`#/service/${encodeURIComponent(service.id)}`}>
+                                    {tx('Открыть услугу', 'Адкрыць паслугу')} →
+                                  </a>
+                                </>
+                              )}
+                            </details>
+                          </li>
+                        );
+                      })}
+                    </ol>
+                  </article>
+                );
+              })}
+            </div>
+          )}
         </div>
-      )}
+
+        <aside className='plan-side'>
+          <section className='plan-box plan-account' aria-labelledby='plan-acc'>
+            <h2 id='plan-acc'>{user ? tx('Аккаунт', 'Акаўнт') : tx('Сохранить в аккаунт', 'Захаваць у акаўнт')}</h2>
+            {user ? (
+              <>
+                <p className='plan-who'>
+                  <span className='plan-ava'>{user.email.slice(0, 1).toUpperCase()}</span>
+                  <span>{user.email}</span>
+                </p>
+                <p className='muted'>{tx('Планы сохраняются в базе и доступны с любого устройства.', 'Планы захоўваюцца ў базе і даступныя з любой прылады.')}</p>
+                <button className='btn btn-outline' type='button' onClick={() => void signOut()}>
+                  {tx('Выйти', 'Выйсці')}
+                </button>
+              </>
+            ) : (
+              <>
+                <p className='muted'>
+                  {tx(
+                    'Регистрация необязательна. Без неё план хранится только в этом браузере.',
+                    'Рэгістрацыя неабавязковая. Без яе план захоўваецца толькі ў гэтым браўзеры.',
+                  )}
+                </p>
+                <form className='plan-auth-form' onSubmit={(event) => void submitAuth(event)}>
+                  <label>
+                    E-mail
+                    <input type='email' autoComplete='email' value={email} onChange={(event) => setEmail(event.target.value)} />
+                  </label>
+                  <label>
+                    {tx('Пароль (от 8 символов)', 'Пароль (ад 8 сімвалаў)')}
+                    <input
+                      type='password'
+                      autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                      value={password}
+                      onChange={(event) => setPassword(event.target.value)}
+                    />
+                  </label>
+                  <button className='btn btn-primary' type='submit' disabled={busy}>
+                    {mode === 'login' ? tx('Войти', 'Увайсці') : tx('Создать аккаунт', 'Стварыць акаўнт')}
+                  </button>
+                </form>
+                <button className='link-btn' type='button' onClick={() => setMode(mode === 'login' ? 'register' : 'login')}>
+                  {mode === 'login' ? tx('Нет аккаунта? Создать', 'Няма акаўнта? Стварыць') : tx('Уже есть аккаунт? Войти', 'Ужо ёсць акаўнт? Увайсці')}
+                </button>
+                <p className='plan-fine'>{tx('Храним только e-mail и хеш пароля.', 'Захоўваем толькі e-mail і хэш пароля.')}</p>
+              </>
+            )}
+          </section>
+
+          <section className='plan-box plan-how'>
+            <h2>{tx('Как это работает', 'Як гэта працуе')}</h2>
+            <ol>
+              <li>{tx('Опишите ситуацию или выберите маршрут.', 'Апішыце сітуацыю або абярыце маршрут.')}</li>
+              <li>{tx('ИИ подберёт услуги из каталога.', 'ШІ падбярэ паслугі з каталога.')}</li>
+              <li>{tx('Отмечайте собранные документы — прогресс сохраняется.', 'Адзначайце сабраныя дакументы — прагрэс захоўваецца.')}</li>
+            </ol>
+          </section>
+        </aside>
+      </div>
     </section>
   );
 }
