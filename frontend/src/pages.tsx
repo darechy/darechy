@@ -1,19 +1,20 @@
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import type { FormEvent } from 'react';
+import { useContext, useEffect, useMemo, useState } from 'react';
 
 import type { Service } from './api';
 import { AppCtx } from './context';
 import type { AsyncState } from './hooks';
-import { EXAMPLES, SITUATIONS, useT } from './i18n';
+import { SITUATIONS, useT } from './i18n';
 import { Icon, situationIcon } from './icons';
+import PortalFeatureScene from './PortalFeatureScene';
+import PortalWalkthrough from './PortalWalkthrough';
+import VedaMark from './VedaMark';
+import HomeHeadline from './HomeHeadline';
 import { useU } from './ui';
-
-const MAX_SLIDES = 15;
 
 // В данных бывают заглушки с «❗»: убираем знак, текст оставляем.
 const clean = (s: string): string => s.replace(/^[\s\u2757\u203C\u26A0\uFE0F]+/, '');
 
-// Полоса под шапкой: большая круглая кнопка «Главная» и путь до текущей страницы.
+// Путь от главной до текущей страницы.
 function BackBar({ trail }: { trail?: { href?: string; label: string } }) {
   const { t } = useT();
   return (
@@ -62,46 +63,14 @@ export function useSituationCards() {
   ];
 }
 
-// Карточка услуги: высота задаётся в CSS, описание, которое не влезает, прокручивается внутри
-// (колесом, пальцем, клавиатурой или стрелками вверх/вниз в правом нижнем углу).
-// Вся карточка остаётся кликабельной через растянутую ссылку в заголовке (кнопку внутри <a> нельзя).
 function ServiceCard({ service }: { service: Service }) {
-  const { t, lang } = useT();
-  const bodyRef = useRef<HTMLDivElement | null>(null);
-  const [scroll, setScroll] = useState({ can: false, start: true, end: true });
-
-  const measure = useCallback(() => {
-    const el = bodyRef.current;
-    if (!el) return;
-    const can = el.scrollHeight - el.clientHeight > 2;
-    const start = el.scrollTop <= 2;
-    const end = el.scrollTop + el.clientHeight >= el.scrollHeight - 2;
-    setScroll((prev) => (prev.can === can && prev.start === start && prev.end === end ? prev : { can, start, end }));
-  }, []);
-
-  useEffect(() => {
-    measure();
-    const el = bodyRef.current;
-    if (!el || typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    if (el.firstElementChild) ro.observe(el.firstElementChild);
-    return () => ro.disconnect();
-  }, [measure, service.summary]);
-
-  const labels = lang === 'be' ? { up: 'Прагарнуць ўверх', down: 'Прагарнуць ўніз' } : { up: 'Прокрутить вверх', down: 'Прокрутить вниз' };
-
-  const step = (dir: 1 | -1) => {
-    const el = bodyRef.current;
-    if (el) el.scrollBy({ top: dir * Math.max(60, el.clientHeight * 0.8), behavior: 'smooth' });
-  };
-
+  const { t } = useT();
   return (
     <article className='svc'>
       <a className='svc-link' href={`#/service/${encodeURIComponent(service.id)}`}>
         <h3>{service.title}</h3>
       </a>
-      <div className={`svc-body${scroll.can && !scroll.end ? ' has-more' : ''}`} ref={bodyRef} onScroll={measure} tabIndex={scroll.can ? 0 : undefined}>
+      <div className='svc-body'>
         <p>{service.summary}</p>
       </div>
       <div className='svc-foot'>
@@ -115,12 +84,6 @@ function ServiceCard({ service }: { service: Service }) {
             <dd>{clean(service.deadline)}</dd>
           </div>
         </dl>
-        {scroll.can && (
-          <div className='svc-arrows'>
-            <button className='svc-arrow svc-arrow-up' type='button' onClick={() => step(-1)} disabled={scroll.start} aria-label={labels.up} />
-            <button className='svc-arrow svc-arrow-down' type='button' onClick={() => step(1)} disabled={scroll.end} aria-label={labels.down} />
-          </div>
-        )}
       </div>
     </article>
   );
@@ -131,94 +94,64 @@ function ServiceCard({ service }: { service: Service }) {
 export function Home() {
   const { t, lang } = useT();
   const u = useU();
-  const { services, openAssistant } = useContext(AppCtx);
-  const cards = useSituationCards();
-  const [question, setQuestion] = useState('');
+  const { services, situations } = useContext(AppCtx);
+  const cards = useSituationCards().sort((a, b) => Number(b.active) - Number(a.active));
   const [search, setSearch] = useState('');
-  const trackRef = useRef<HTMLDivElement | null>(null);
-  const [edge, setEdge] = useState({ start: true, end: true });
-
+  const [showAllServices, setShowAllServices] = useState(false);
   const query = search.trim().toLowerCase();
 
   const filtered = useMemo(() => {
-    if (services.kind !== 'ok' || !query) return [];
+    if (services.kind !== 'ok') return [];
+    if (!query) return services.data;
     return services.data.filter((s) => `${s.title} ${s.summary} ${s.who}`.toLowerCase().includes(query));
   }, [services, query]);
 
-  // Слайдер: самые новые первыми (последняя добавленная услуга в каталоге), не больше 15.
-  const recent = useMemo(() => (services.kind === 'ok' ? [...services.data].reverse().slice(0, MAX_SLIDES) : []), [services]);
-
-  const updateEdge = () => {
-    const el = trackRef.current;
-    if (!el) return;
-    setEdge({ start: el.scrollLeft <= 2, end: el.scrollLeft + el.clientWidth >= el.scrollWidth - 2 });
-  };
-
-  useEffect(() => {
-    updateEdge();
-    window.addEventListener('resize', updateEdge);
-    return () => window.removeEventListener('resize', updateEdge);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [recent.length, query]);
-
-  const slide = (dir: 1 | -1) => {
-    const el = trackRef.current;
-    if (el) el.scrollBy({ left: dir * Math.max(340, el.clientWidth * 0.8), behavior: 'smooth' });
-  };
-
-  // На телефоне ответ появляется над полем ввода, на остальных экранах – боковая панель.
-  const ask = (text: string) => {
-    openAssistant({ text });
-  };
-
-  const onSubmit = (event: FormEvent) => {
-    event.preventDefault();
-    if (!question.trim()) return;
-    ask(question);
-    setQuestion('');
-  };
-
-  const showSlider = !query && recent.length > 0;
-  const needArrows = showSlider && !(edge.start && edge.end);
+  const previewing = !query && !showAllServices;
+  const visibleServices = previewing ? filtered.slice(0, 3) : filtered;
+  const hasMoreServices = filtered.length > 3;
 
   return (
     <>
-      <section className='hero'>
-        <div className='wrap hero-grid'>
-          <div>
-            <h1>
-              {t('hero_a')} <span>{t('hero_b')}</span>
-            </h1>
-            <p className='hero-sub'>{t('hero_sub')}</p>
-            <form className='askbox' onSubmit={onSubmit}>
-              <label htmlFor='hero-q'>{t('ask_label')}</label>
-              <div className='askbox-row'>
-                <input id='hero-q' value={question} onChange={(event) => setQuestion(event.target.value)} placeholder={t('ask_ph')} autoComplete='off' />
-                <button className='btn btn-primary btn-lg' type='submit'>
-                  {t('ask_btn')}
-                </button>
-              </div>
-            </form>
-            <ul className='chips'>
-              {EXAMPLES[lang].map((example) => (
-                <li key={example}>
-                  <button className='chip' type='button' onClick={() => ask(example)}>
-                    {example}
-                  </button>
-                </li>
-              ))}
-            </ul>
+      <section className='home-stage' aria-labelledby='home-title'>
+        {['home-streams', 'home-streams home-streams-upper'].map(className => (
+          <svg key={className} className={className} viewBox='0 0 1200 380' preserveAspectRatio='xMidYMax slice' aria-hidden='true'>
+            {Array.from({ length: 17 }, (_, index) => {
+              const path = `M-60 ${360 + index * 9} C230 ${320 - index * 13}, 725 ${230 - index * 10}, 1260 ${120 + index * 18}`;
+              return <g key={index}>
+                <path d={path} />
+                {index % 2 === 0 && <path className='home-stream-particle' style={{ animationDelay: `-${index * 0.8}s` }} d={path} pathLength={100} />}
+              </g>;
+            })}
+          </svg>
+        ))}
+        <div className='wrap home-start'>
+        <HomeHeadline be={lang === 'be'} />
+        <form className='home-catalog' role='search' onSubmit={(event) => {
+          event.preventDefault();
+          const heading = document.getElementById('services-title');
+          if (window.location.hash === '#/services') heading?.scrollIntoView();
+          else window.location.hash = '/services';
+          heading?.focus({ preventScroll: true });
+        }}>
+          <label htmlFor='catalog-quick'>{lang === 'be' ? 'Каталог паслуг' : 'Каталог услуг'}</label>
+          <div className='home-catalog-row'>
+            <input id='catalog-quick' type='search' value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t('search_ph')} />
+            <button className='btn btn-primary' type='submit'><Icon name='search' size={17} />{lang === 'be' ? 'Знайсці' : 'Найти'}</button>
           </div>
-
-
+          <a href='#/services' onClick={() => { setSearch(''); setShowAllServices(true); }}>{lang === 'be' ? 'Усе паслугі' : 'Все услуги'} <Icon name='arrow' size={16} /></a>
+        </form>
+        <a className='home-scroll-link' href='#/situations'>
+          {t('sit_title')} <Icon name='down' size={17} />
+        </a>
         </div>
       </section>
 
-      <section className='wrap section' id='situations'>
+      <section className='wrap section public-section' id='situations' aria-labelledby='situations-title'>
         <div className='sec-head'>
-          <h2>{t('sit_title')}</h2>
+          <h2 id='situations-title'>{t('sit_title')}</h2>
           <p>{t('sit_sub')}</p>
         </div>
+        <Status state={situations} />
         <div className='tiles'>
           {cards.map((card) => {
             const body = (
@@ -252,6 +185,63 @@ export function Home() {
         </div>
       </section>
 
+      <section className='wrap section public-section' id='services' aria-labelledby='services-title'>
+        <div className='sec-head'>
+          <h2 id='services-title' tabIndex={-1}>{t('svc_title')}</h2>
+          <p>{t('svc_sub')}</p>
+        </div>
+        <Status state={services} />
+        {services.kind === 'ok' && (
+          <>
+            <div className='search'>
+              <input type='search' value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t('search_ph')} aria-label={t('search_ph')} />
+              {query && (
+                <span className='muted'>
+                  {t('found')}: {filtered.length}
+                </span>
+              )}
+            </div>
+            {filtered.length === 0 ? (
+              <p className='status' role='status'>{t('nothing')}</p>
+            ) : (
+              <div className={`svc-list public-services${previewing ? ' is-preview' : ''}`} id='services-list'>
+                {visibleServices.map((service) => <ServiceCard key={service.id} service={service} />)}
+              </div>
+            )}
+            {!query && hasMoreServices && (
+              <button className='btn btn-outline services-expand' type='button' aria-expanded={showAllServices} aria-controls='services-list' onClick={() => {
+                if (showAllServices) document.getElementById('services-title')?.focus();
+                setShowAllServices(!showAllServices);
+              }}>
+                {showAllServices ? (lang === 'be' ? 'Згарнуць каталог' : 'Свернуть каталог') : (lang === 'be' ? `Усе паслугі (${filtered.length})` : `Все услуги (${filtered.length})`)}
+                <Icon name='down' size={18} />
+              </button>
+            )}
+          </>
+        )}
+      </section>
+      <section className='hero public-hero assistant-chapter' aria-labelledby='assistant-title'>
+        <div className='veda-chapter-stage'>
+          <div className='assistant-light' aria-hidden='true' />
+        <div className='wrap hero-grid'>
+          <header className='hero-title'>
+            <h2 id='assistant-title'>{lang === 'be' ? 'Спытаць асістэнта' : 'Спросить ассистента'}</h2>
+            <p className='hero-sub'>{t('hero_sub')}</p>
+            <a className='veda-go' href='#/chat'>
+              {lang === 'be' ? 'Адкрыць чат' : 'Открыть чат'} <Icon name='arrow' size={24} />
+            </a>
+          </header>
+          <div className='veda-signature'>
+            <VedaMark assembly />
+            <p>Veda V4.2</p>
+          </div>
+        </div>
+        </div>
+      </section>
+
+      <PortalFeatureScene feature="plan" />
+      <PortalWalkthrough />
+      <PortalFeatureScene feature="appointment" />
       <div className='wrap home-principles'>
           <aside className='principles' aria-label={t('principles')}>
             <h2>{t('principles')}</h2>
@@ -271,53 +261,6 @@ export function Home() {
           </aside>
       </div>
 
-      <section className='wrap section' id='services'>
-        <div className='sec-head'>
-          <h2>{t('svc_title')}</h2>
-          <p>{t('svc_sub')}</p>
-        </div>
-        <Status state={services} />
-        {services.kind === 'ok' && (
-          <>
-            <div className='search'>
-              <input type='search' value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t('search_ph')} aria-label={t('search_ph')} />
-              {query && (
-                <span className='muted'>
-                  {t('found')}: {filtered.length}
-                </span>
-              )}
-              {needArrows && (
-                <div className='slider-ctl'>
-                  <button className='slider-btn' type='button' onClick={() => slide(-1)} disabled={edge.start} aria-label={u('sl_prev')}>
-                    <Icon name='back' size={20} />
-                  </button>
-                  <button className='slider-btn' type='button' onClick={() => slide(1)} disabled={edge.end} aria-label={u('sl_next')}>
-                    <Icon name='arrow' size={20} />
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {query ? (
-              filtered.length === 0 ? (
-                <p className='status'>{t('nothing')}</p>
-              ) : (
-                <div className='svc-list'>
-                  {filtered.map((service) => (
-                    <ServiceCard key={service.id} service={service} />
-                  ))}
-                </div>
-              )
-            ) : (
-              <div className='slider-track' ref={trackRef} onScroll={updateEdge}>
-                {recent.map((service) => (
-                  <ServiceCard key={service.id} service={service} />
-                ))}
-              </div>
-            )}
-          </>
-        )}
-      </section>
     </>
   );
 }
@@ -356,7 +299,7 @@ export function NotFound() {
   return (
     <>
       <BackBar />
-      <section className='wrap section'>
+      <section className='wrap section public-page'>
         <h1 className='page-title'>{t('notfound')}</h1>
         <p className='muted'>{t('notfound_d')}</p>
       </section>
@@ -379,7 +322,7 @@ function ServiceView({ service }: { service: Service }) {
       <BackBar
         trail={parent ? { href: `#/situation/${encodeURIComponent(parent.id)}`, label: parentMeta ? parentMeta[lang].title : parent.title } : undefined}
       />
-      <article className='wrap section page'>
+      <article className='wrap section page public-page'>
         <header className='page-head'>
           <h1 className='page-title'>{service.title}</h1>
           <p className='lead'>{service.summary}</p>
@@ -501,9 +444,9 @@ export function SituationPage({ id }: { id: string }) {
   return (
     <>
       <BackBar trail={{ label: title }} />
-      <article className='wrap section page'>
+      <article className='wrap section page public-page'>
         <header className='page-head'>
-          <p className='eyebrow'>{t('route')}</p>
+          <p className='route-label'>{t('route')}</p>
           <h1 className='page-title'>{title}</h1>
           {meta && <p className='lead'>{meta[lang].hint}</p>}
         </header>

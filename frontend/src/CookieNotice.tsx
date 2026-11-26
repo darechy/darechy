@@ -2,7 +2,7 @@ import { useState } from 'react';
 
 const noticeKey = 'darechy.storage-notice.v1';
 
-export default function CookieNotice({ be, hidden }: { be: boolean; hidden: boolean }) {
+export default function CookieNotice({ be }: { be: boolean }) {
   const [visible, setVisible] = useState(() => {
     try {
       return localStorage.getItem(noticeKey) !== 'seen';
@@ -11,7 +11,7 @@ export default function CookieNotice({ be, hidden }: { be: boolean; hidden: bool
     }
   });
 
-  if (hidden || !visible) return null;
+  if (!visible) return null;
 
   function dismiss() {
     try {
@@ -23,7 +23,7 @@ export default function CookieNotice({ be, hidden }: { be: boolean; hidden: bool
   }
 
   return (
-    <aside className="storage-notice" aria-labelledby="storage-notice-title">
+    <aside className="wrap storage-notice" aria-labelledby="storage-notice-title">
       <h2 id="storage-notice-title">{be ? 'Cookies і даныя браўзера' : 'Cookies и данные браузера'}</h2>
       <p>{be
         ? 'ДаРэчы захоўвае мову і гісторыю чатаў у гэтым браўзеры. Рэкламныя і аналітычныя cookies не выкарыстоўваюцца.'

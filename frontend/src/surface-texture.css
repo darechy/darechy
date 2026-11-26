@@ -1,0 +1,60 @@
+/* Texture stays on the two large presentation backgrounds. */
+:root { --surface-grain: url('/surface-grain.png'); }
+.home-stage { background-image: var(--surface-grain), linear-gradient(#fff, #f5f6fd); }
+.assistant-light {
+  background-image: var(--surface-grain),
+    radial-gradient(ellipse at 55% 52%, rgb(128 110 255 / 61%), transparent 46%),
+    radial-gradient(ellipse at 43% 60%, rgb(60 119 255 / 72%), transparent 50%);
+  background-blend-mode: soft-light, normal, normal;
+}
+
+.home-stage .home-catalog {
+  width: min(100%, 550px);
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 12px;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: none;
+  backdrop-filter: none;
+}
+.home-catalog label,
+.home-catalog > a {
+  align-self: center;
+  font-size: .82rem;
+  font-weight: 700;
+  color: var(--ink-2);
+}
+.home-catalog > a {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: end;
+  min-height: 32px;
+  text-decoration: none;
+}
+.home-catalog > a:hover { color: var(--primary-dark); text-decoration: underline; text-underline-offset: 3px; }
+.home-catalog-row {
+  grid-column: 1 / -1;
+  padding: 4px;
+  border: 1px solid #d6dff5;
+  border-radius: 100px;
+  background: rgb(255 255 255 / 84%);
+  backdrop-filter: blur(12px);
+}
+.home-catalog-row:focus-within { border-color: #8ca3ee; }
+.home-catalog-row input {
+  min-height: 44px;
+  padding-inline: clamp(12px, 3vw, 18px);
+  border: 0;
+  border-radius: 100px;
+  background: transparent;
+}
+.home-catalog-row .btn {
+  min-height: 44px;
+  padding-block: 6px;
+  border-radius: 100px;
+  background: #e9efff;
+  color: #23469c;
+  font-size: .875rem;
+}
+.home-catalog-row .btn:hover { background: #dbe6ff; color: #1b397f; }

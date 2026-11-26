@@ -1,50 +1,33 @@
-/* Блок «Госуслуги рядом»: карта и каждое учреждение – отдельные карточки в том же стиле, что .svc и .tile
-   (базовый вид задаётся в unify.css). */
-
-.nearby .sec-head {
-  margin-bottom: 18px;
-}
-
 .nearby-bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 14px;
+  margin-bottom: 18px;
 }
 
-.nearby-bar .chips {
-  margin: 0;
-}
+.nearby-bar .chips { margin: 0; }
 
 .nearby .chip[aria-pressed='true'] {
   background: var(--primary);
-  border-color: transparent;
-  color: #ffffff;
-  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3);
+  border-color: var(--primary);
+  color: #fff;
 }
 
-.nearby-locate {
-  min-height: 42px;
-  padding: 0 16px;
-}
-
-/* Без общей рамки: карта и карточки учреждений стоят рядом как отдельные карточки. */
 .nearby-card {
   display: grid;
-  grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr);
-  gap: 14px;
+  grid-template-columns: minmax(0, 1.6fr) minmax(290px, 1fr);
+  gap: clamp(16px, 3vw, 38px);
   height: 480px;
 }
 
 .nearby-map {
   min-height: 0;
   overflow: hidden;
-  background: linear-gradient(135deg, #eef3ff, #e8eefb);
-  border: 1px solid #dce3f5;
-  border-radius: var(--radius, 16px);
-  box-shadow: var(--glass-shadow, 0 12px 30px rgba(35, 56, 131, 0.08));
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
 }
 
 .nearby-list-wrap {
@@ -53,147 +36,104 @@
   min-height: 0;
 }
 
-.nearby-note {
-  margin: 0 6px 10px;
-  padding: 10px 12px;
-  background: #eef3ff;
-  border-radius: var(--radius, 16px);
-  color: var(--ink);
+.nearby .nearby-note {
+  margin: 0 0 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  color: var(--ink-2);
   font-size: 14px;
+  overflow-wrap: anywhere;
 }
 
-.nearby-note.is-error {
-  background: var(--err-bg);
-  color: var(--err);
-}
+.nearby .nearby-note.is-error { color: var(--err); }
 
 .nearby-list {
   flex: 1;
-  display: grid;
-  align-content: start;
-  gap: 10px;
   margin: 0;
-  padding: 6px;
+  padding: 0;
   list-style: none;
   overflow-y: auto;
   scrollbar-width: thin;
-  scrollbar-color: rgba(37, 99, 235, 0.35) transparent;
+  scrollbar-color: var(--line) transparent;
 }
 
-/* Карточка учреждения: ведёт себя как .svc – приподнимается при наведении. */
-.nearby-list > li {
-  transition:
-    border-color 0.28s var(--ease, ease),
-    box-shadow 0.4s var(--ease, ease),
-    transform 0.4s var(--ease, ease);
-}
-
-@media (hover: hover) {
-  .nearby-list > li:hover {
-    transform: translateY(-3px);
-    box-shadow: var(--lift);
-    border-color: rgba(37, 99, 235, 0.45);
-  }
-}
-
-.nearby-list > li:has(.nearby-item[aria-current='true']) {
-  border-color: var(--primary);
-  box-shadow: var(--lift);
+.nearby .nearby-list > li {
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
 .nearby-item {
   display: grid;
-  grid-template-columns: 36px 1fr auto;
+  grid-template-columns: 26px minmax(0, 1fr) auto;
   align-items: start;
-  gap: 12px;
+  gap: 10px;
   width: 100%;
-  padding: 16px;
-  text-align: left;
+  min-height: 44px;
+  padding: 14px 4px;
+  text-align: start;
   background: transparent;
   border: 0;
-  border-radius: var(--radius, 16px);
   cursor: pointer;
 }
+
+.nearby-item:hover,
+.nearby-item[aria-current='true'] { color: var(--primary); }
 
 .nearby-pin {
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
+  width: 24px;
+  height: 24px;
   color: var(--primary);
-  background: #eef3ff;
-  border-radius: var(--radius, 16px);
-}
-
-.nearby-item[aria-current='true'] .nearby-pin {
-  color: #ffffff;
-  background: var(--primary);
-  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3);
 }
 
 .nearby-info strong {
   display: block;
-  color: var(--ink);
-  font-family: var(--serif);
-  font-size: 18px;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-  line-height: 1.15;
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -.02em;
+  line-height: 1.2;
 }
 
 .nearby-info small {
   display: block;
   margin-top: 4px;
   color: var(--ink-2);
-  font-size: 14px;
+  font-size: 13px;
   line-height: 1.45;
 }
 
 .nearby-dist {
   color: var(--primary);
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 650;
   white-space: nowrap;
 }
 
 .nearby-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 14px;
-  padding: 0 16px 16px 64px;
+  gap: 8px 14px;
+  padding-inline-start: 40px;
   font-size: 14px;
   font-weight: 600;
 }
 
 .nearby-actions a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   color: var(--primary);
-  text-decoration: none;
+  text-underline-offset: 4px;
 }
 
-.nearby-actions a:hover {
-  text-decoration: underline;
-}
+.nearby-credit { margin-top: 12px; font-size: 13px; }
 
-.nearby-credit {
-  margin-top: 10px;
-  font-size: 13px;
-}
-
-@media (max-width: 860px) {
-  .nearby-card {
-    grid-template-columns: 1fr;
-    height: auto;
-  }
-
-  .nearby-map {
-    height: 320px;
-  }
-
-  .nearby-list-wrap {
-    max-height: 460px;
-  }
-
-  .nearby-actions {
-    padding-left: 16px;
-  }
+@media (max-width: 760px) {
+  .nearby-card { grid-template-columns: minmax(0, 1fr); height: auto; }
+  .nearby-map { height: clamp(260px, 65vw, 400px); }
+  .nearby-list-wrap { max-height: 460px; }
 }

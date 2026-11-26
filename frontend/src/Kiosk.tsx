@@ -66,7 +66,9 @@ function KioskHome() {
   return (
     <>
       <h1 className='k-title'>{u('k_title')}</h1>
-      <p className='k-sub'>{u('k_sub')}</p>
+      <p className='k-sub'>
+        {lang === 'be' ? 'Задайце пытанне або выберыце паслугу ніжэй.' : 'Задайте вопрос или выберите услугу ниже.'}
+      </p>
 
       <form className='k-ask' onSubmit={submit}>
         {(messages.length > 0 || busy) && (
@@ -332,7 +334,7 @@ export function KioskApp({ route }: { route: Route }) {
   return (
     <div className='k'>
       <header className='k-bar'>
-        <a className='k-brand' href='#/'>
+        <a className='k-brand' href='#/' aria-label='ДаРэчы'>
           <BrandMark size={56} />
         </a>
         <div className='k-actions'>

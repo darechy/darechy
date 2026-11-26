@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 
 import {
@@ -8,10 +8,8 @@ import {
   fetchMe,
   getToken,
   listPlans,
-  loginUser,
   logoutUser,
   postChat,
-  registerUser,
   setDoneApi,
   setToken,
   type AuthUser,
@@ -56,7 +54,24 @@ function progress(plan: Plan, catalog: Service[]) {
   return { total, count, percent: total ? Math.round((count / total) * 100) : 0 };
 }
 
-export default function PlansPage({ register = false }: { register?: boolean }) {
+// После входа переносим планы из браузера в аккаунт; не перенесённые остаются в браузере.
+export async function importLocalPlans() {
+  const local = readLocal();
+  const failed: Plan[] = [];
+  for (const plan of local) {
+    try {
+      const created = await createPlanApi(plan.title, plan.services.map((item) => item.service_id));
+      for (const item of plan.services) {
+        if (item.done.length) await setDoneApi(created.id, item.service_id, item.done);
+      }
+    } catch {
+      failed.push(plan);
+    }
+  }
+  writeLocal(failed);
+}
+
+export default function PlansPage({ onLogin, onSignedOut }: { onLogin: () => void; onSignedOut: () => void }) {
   const { lang } = useT();
   const be = lang === 'be';
   const tx = (ru: string, bel: string) => (be ? bel : ru);
@@ -71,23 +86,6 @@ export default function PlansPage({ register = false }: { register?: boolean }) 
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [question, setQuestion] = useState('');
-  const [mode, setMode] = useState<'login' | 'register'>(register ? 'register' : 'login');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const accountRef = useRef<HTMLElement | null>(null);
-  const emailRef = useRef<HTMLInputElement | null>(null);
-
-  // Кнопка «Регистрация» ведёт сюда: открываем форму регистрации и ставим курсор в поле e-mail.
-  useEffect(() => {
-    if (!register) return;
-    setMode('register');
-    const frame = requestAnimationFrame(() => {
-      accountRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      emailRef.current?.focus({ preventScroll: true });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [register]);
-
   // Вход по сохранённому токену.
   useEffect(() => {
     if (!getToken()) return;
@@ -102,7 +100,10 @@ export default function PlansPage({ register = false }: { register?: boolean }) 
         }
       } catch (err) {
         if (!alive) return;
-        if (err instanceof ApiError && err.status === 401) setToken(null);
+        if (err instanceof ApiError && err.status === 401) {
+          setToken(null);
+          onSignedOut();
+        }
         else setError(message(err));
         setPlans(readLocal());
       } finally {
@@ -216,49 +217,6 @@ export default function PlansPage({ register = false }: { register?: boolean }) 
     }
   };
 
-  // После входа переносим планы из браузера в аккаунт; не перенесённые остаются в браузере.
-  const importLocal = async () => {
-    const local = readLocal();
-    const failed: Plan[] = [];
-    for (const plan of local) {
-      try {
-        const created = await createPlanApi(plan.title, plan.services.map((item) => item.service_id));
-        for (const item of plan.services) {
-          if (item.done.length) await setDoneApi(created.id, item.service_id, item.done);
-        }
-      } catch {
-        failed.push(plan);
-      }
-    }
-    writeLocal(failed);
-  };
-
-  const submitAuth = async (event: FormEvent) => {
-    event.preventDefault();
-    setError('');
-    if (!email.includes('@')) {
-      setError(tx('Введите e-mail', 'Увядзіце e-mail'));
-      return;
-    }
-    if (password.length < 8) {
-      setError(tx('Пароль должен быть не короче 8 символов', 'Пароль павінен быць не карацейшым за 8 сімвалаў'));
-      return;
-    }
-    setBusy(true);
-    try {
-      const result = await (mode === 'login' ? loginUser : registerUser)(email.trim(), password);
-      setToken(result.token);
-      setUser(result.user);
-      await importLocal();
-      setPlans(await listPlans());
-      setPassword('');
-    } catch (err) {
-      setError(message(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const signOut = async () => {
     try {
       await logoutUser();
@@ -266,6 +224,7 @@ export default function PlansPage({ register = false }: { register?: boolean }) 
       // токен всё равно забываем на этой стороне
     }
     setToken(null);
+    onSignedOut();
     setUser(null);
     setPlans(readLocal());
   };
@@ -282,12 +241,11 @@ export default function PlansPage({ register = false }: { register?: boolean }) 
       </a>
 
       <header className='plan-head'>
-        <p className='eyebrow'>{tx('План действий', 'План дзеянняў')}</p>
         <h1 className='page-title'>{tx('Мой план', 'Мой план')}</h1>
         <p className='lead'>
           {tx(
-            'Опишите ситуацию — ИИ подберёт услуги. Дальше отмечайте документы, которые уже собрали.',
-            'Апішыце сітуацыю — ШІ падбярэ паслугі. Далей адзначайце дакументы, якія ўжо сабралі.',
+            'Опишите ситуацию, чтобы подобрать услуги. Отмечайте документы в плане по мере того, как их собираете.',
+            'Апішыце сітуацыю, каб падабраць паслугі. Адзначайце дакументы ў плане па меры таго, як іх збіраеце.',
           )}
         </p>
       </header>
@@ -355,8 +313,8 @@ export default function PlansPage({ register = false }: { register?: boolean }) 
               <h2>{tx('Планов пока нет', 'Планаў пакуль няма')}</h2>
               <p>
                 {tx(
-                  'Напишите, что нужно оформить, или выберите готовый маршрут выше — план появится здесь.',
-                  'Напішыце, што трэба аформіць, або абярыце гатовы маршрут вышэй — план з’явіцца тут.',
+                  'Здесь появятся ваши сохранённые планы.',
+                  'Тут з’явяцца вашы захаваныя планы.',
                 )}
               </p>
             </div>
@@ -447,9 +405,9 @@ export default function PlansPage({ register = false }: { register?: boolean }) 
         </div>
 
         <aside className='plan-side'>
-          <section className='plan-box plan-account' aria-labelledby='plan-acc' ref={accountRef}>
+          <section className='plan-box plan-account' aria-labelledby='plan-acc'>
             <h2 id='plan-acc'>
-              {user ? tx('Аккаунт', 'Акаўнт') : mode === 'register' ? tx('Регистрация', 'Рэгістрацыя') : tx('Вход', 'Уваход')}
+              {tx('Аккаунт ДаРэчы', 'Акаўнт ДаРэчы')}
             </h2>
             {user ? (
               <>
@@ -458,6 +416,11 @@ export default function PlansPage({ register = false }: { register?: boolean }) 
                   <span>{user.email}</span>
                 </p>
                 <p className='muted'>{tx('Планы сохраняются в базе и доступны с любого устройства.', 'Планы захоўваюцца ў базе і даступныя з любой прылады.')}</p>
+                <div className='account-services'>
+                  <h3>{tx('Госуслуги и документы', 'Дзяржпаслугі і дакументы')}</h3>
+                  <a href='#/cabinet'>{tx('Заявления и запись к врачу', 'Заявы і запіс да ўрача')} <Icon name='arrow' size={16} /></a>
+                  <a href='https://platform.gov.by/'>{tx('Подать заявление на Е-Паслуге', 'Падаць заяву на Е-Паслузе')} <Icon name='external' size={16} /></a>
+                </div>
                 <button className='btn btn-outline' type='button' onClick={() => void signOut()}>
                   {tx('Выйти', 'Выйсці')}
                 </button>
@@ -470,46 +433,11 @@ export default function PlansPage({ register = false }: { register?: boolean }) 
                     'Рэгістрацыя неабавязковая. Без яе план захоўваецца толькі ў гэтым браўзеры.',
                   )}
                 </p>
-                <form className='plan-auth-form' onSubmit={(event) => void submitAuth(event)}>
-                  <label>
-                    E-mail
-                    <input
-                      ref={emailRef}
-                      type='email'
-                      autoComplete='email'
-                      value={email}
-                      onChange={(event) => setEmail(event.target.value)}
-                    />
-                  </label>
-                  <label>
-                    {tx('Пароль (от 8 символов)', 'Пароль (ад 8 сімвалаў)')}
-                    <input
-                      type='password'
-                      autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-                      value={password}
-                      onChange={(event) => setPassword(event.target.value)}
-                    />
-                  </label>
-                  <button className='btn btn-primary' type='submit' disabled={busy}>
-                    {mode === 'login' ? tx('Войти', 'Увайсці') : tx('Создать аккаунт', 'Стварыць акаўнт')}
-                  </button>
-                </form>
-                <button className='link-btn' type='button' onClick={() => setMode(mode === 'login' ? 'register' : 'login')}>
-                  {mode === 'login' ? tx('Нет аккаунта? Создать', 'Няма акаўнта? Стварыць') : tx('Уже есть аккаунт? Войти', 'Ужо ёсць акаўнт? Увайсці')}
-                </button>
-                <p className='plan-fine'>{tx('Храним только e-mail и хеш пароля.', 'Захоўваем толькі e-mail і хэш пароля.')}</p>
+                <button className='btn btn-outline' type='button' onClick={onLogin}>{tx('Войти', 'Увайсці')}</button>
               </>
             )}
           </section>
 
-          <section className='plan-box plan-how'>
-            <h2>{tx('Как это работает', 'Як гэта працуе')}</h2>
-            <ol>
-              <li>{tx('Опишите ситуацию или выберите маршрут.', 'Апішыце сітуацыю або абярыце маршрут.')}</li>
-              <li>{tx('ИИ подберёт услуги из каталога.', 'ШІ падбярэ паслугі з каталога.')}</li>
-              <li>{tx('Отмечайте собранные документы — прогресс сохраняется.', 'Адзначайце сабраныя дакументы — прагрэс захоўваецца.')}</li>
-            </ol>
-          </section>
         </aside>
       </div>
     </section>

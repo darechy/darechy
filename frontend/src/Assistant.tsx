@@ -1,10 +1,12 @@
-import { useContext, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useContext, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
+
+import VedaMark from './VedaMark';
 
 import { postChat, transcribe, type ChatResponse } from './api';
 import { AppCtx } from './context';
 import { EXAMPLES, useT } from './i18n';
-import { Icon } from './icons';
+import { BrandMark, Icon } from './icons';
 import { speak, stopSpeaking } from './speech';
 import { useU } from './ui';
 
@@ -16,6 +18,7 @@ type Msg =
   | { role: 'error'; text: string };
 
 type SavedChat = { id: string; messages: Msg[] };
+const VedaAnswer = lazy(() => import('./VedaAnswer'));
 const historyKey = 'darechy.chat.history.v1';
 
 function readHistory(): SavedChat[] {
@@ -56,6 +59,14 @@ function NewChatIcon() {
   );
 }
 
+function sourceLink(value?: string | null) {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url : null;
+  } catch { return null; }
+}
+
 function newSessionId(): string {
   return typeof crypto !== 'undefined' && 'randomUUID' in crypto
     ? crypto.randomUUID()
@@ -76,6 +87,28 @@ export default function Assistant({
   const { t, lang } = useT();
   const u = useU();
   const { kiosk, services } = useContext(AppCtx);
+  const [compact, setCompact] = useState(() => window.matchMedia('(max-width: 680px)').matches);
+  const [historyOpen, setHistoryOpen] = useState(!compact);
+  const historyToggle = useRef<HTMLButtonElement>(null);
+  const historyPanel = useRef<HTMLElement>(null);
+  const historyLabel = lang === 'be' ? 'Гісторыя чатаў' : 'История чатов';
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 680px)');
+    const update = () => { setCompact(media.matches); setHistoryOpen(!media.matches); };
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
+  const closeHistory = () => {
+    setHistoryOpen(false);
+    requestAnimationFrame(() => historyToggle.current?.focus());
+  };
+  const openHistory = () => {
+    setHistoryOpen(true);
+    if (compact) requestAnimationFrame(() => historyPanel.current?.querySelector('button')?.focus());
+  };
+  const hideHistoryOnPhone = () => {
+    if (compact) closeHistory();
+  };
   const [history, setHistory] = useState(() => page ? readHistory() : []);
   const [messages, setMessages] = useState<Msg[]>(() => history[0]?.messages ?? []);
   const [storageFailed, setStorageFailed] = useState(false);
@@ -278,7 +311,7 @@ export default function Assistant({
       />
       {page && <details className="composer-mode" ref={modeMenu}>
         <summary aria-label={modeLabel + ': ' + modes.find(mode => mode.value === effort)?.label}>
-          <strong>Veda V-4</strong>
+          <strong>Veda V4.2</strong>
           <span className="composer-mode-value" key={effort}>{modes.find(mode => mode.value === effort)?.label}</span>
         </summary>
         <fieldset disabled={busy}>
@@ -301,10 +334,14 @@ export default function Assistant({
   return (
     <>
       {!page && <div className={`asst-overlay ${open ? 'is-open' : ''}`} onClick={onClose} aria-hidden='true' />}
-      <aside className={`asst ${page ? "chat-page" : ""} ${open ? 'is-open' : ''}`} role={page ? 'main' : 'dialog'} aria-modal={page ? undefined : false} aria-label={t('chat_title')} aria-hidden={!open}>
-        {page && <nav className="chat-sidebar" aria-label="Darechy AI">
-          <a className="chat-brand" href="#/">Darechy AI</a>
-          <button type="button" className="chat-newchat" onClick={() => switchChat()} disabled={busy || recording || transcribing}>
+      <aside className={`asst ${page ? "chat-page" : ""} ${open ? 'is-open' : ''}`} role={page ? 'main' : 'dialog'} aria-modal={page ? undefined : false} aria-label={t('chat_title')} aria-hidden={!open} data-history-open={page ? historyOpen : undefined} onKeyDown={event => {
+        if (page && event.key === 'Escape' && historyOpen) closeHistory();
+      }}>
+        {page && historyOpen && <button type="button" className="chat-history-scrim" tabIndex={-1} aria-hidden="true" onClick={closeHistory} />}
+        {page && <nav id="veda-history" ref={historyPanel} inert={!historyOpen} className="chat-sidebar" aria-label={historyLabel}>
+          <button className="chat-history-close" type="button" aria-label={t('close')} onClick={closeHistory}><Icon name="close" size={20} /></button>
+          <a className="chat-brand" href="#/" aria-label="ДаРэчы"><BrandMark size={37} /></a>
+          <button type="button" className="chat-newchat" onClick={() => { switchChat(); hideHistoryOnPhone(); }} disabled={busy || recording || transcribing}>
             <NewChatIcon />
             <span>{lang === 'be' ? 'Новы чат' : 'Новый чат'}</span>
           </button>
@@ -312,7 +349,7 @@ export default function Assistant({
           <div className="chat-history" aria-label={lang === 'be' ? 'Гісторыя чатаў' : 'История чатов'}>
             {history.map(chat => <button key={chat.id} type="button"
               aria-current={sessionId.current === chat.id ? 'true' : undefined}
-              disabled={busy || recording || transcribing} onClick={() => switchChat(chat)}>
+              disabled={busy || recording || transcribing} onClick={() => { switchChat(chat); hideHistoryOnPhone(); }}>
               <span>{chat.messages.find(message => message.role === 'user')?.text}</span>
             </button>)}
           </div>
@@ -322,10 +359,13 @@ export default function Assistant({
             <span>{lang === 'be' ? 'На галоўную' : 'На главную'}</span>
           </a>
         </nav>}
-        <div className={`chat-workspace${isEmptyPage ? ' is-empty' : ''}`}>
+        <div className={`chat-workspace${isEmptyPage ? ' is-empty' : ''}`} inert={page && compact && historyOpen}>
         <header className='asst-head'>
-          <div>
-            <h2>{page ? 'Veda V-4' : kiosk ? u('k_asst_title') : t('chat_title')}</h2>
+          {page && <button ref={historyToggle} className="icon-btn chat-history-toggle" type="button" aria-label={historyLabel} aria-controls="veda-history" aria-expanded={historyOpen} onClick={historyOpen ? closeHistory : openHistory}>
+            <Icon name="sidebar" size={22} />
+          </button>}
+          <div className="chat-header-title">
+            <h2>{page ? 'Veda V4.2' : kiosk ? u('k_asst_title') : t('chat_title')}</h2>
             {contextService && (
               <p className='asst-context'>
                 {t('chat_about')}: {contextService.title}
@@ -346,6 +386,8 @@ export default function Assistant({
         <div className='asst-body' aria-live='polite'>
           {messages.length === 0 && (
             <div className='asst-empty'>
+              {page && <VedaMark />}
+              {page && <h1>{lang === 'be' ? 'Што вам трэба аформіць?' : 'Что вам нужно оформить?'}</h1>}
               <p>{t('chat_empty')}</p>
               {!page && (
                 <>
@@ -384,18 +426,22 @@ export default function Assistant({
               .map((id) => serviceList.find((s) => s.id === id))
               .filter((s) => s !== undefined);
             return (
-              <div key={index} className={`msg msg-bot ${resp.refusal ? 'msg-refusal' : ''}`}>
+              <div key={`${sessionId.current}-${index}`} className={`msg msg-bot ${resp.refusal ? 'msg-refusal' : ''}`}>
                 {!page && resp.refusal && <span className='msg-flag'>{t('refusal')}</span>}
-                <p className='msg-text'>{resp.answer}</p>
+                {page ? <div className='msg-text veda-prose'>
+                  <Suspense fallback={<p>{resp.answer}</p>}><VedaAnswer text={resp.answer} /></Suspense>
+                </div> : <p className='msg-text'>{resp.answer}</p>}
                 {!page && <button className='link-btn' type='button' onClick={() => speak(resp.answer, lang)}>
                   <Icon name='speaker' size={kiosk ? 28 : 20} /> {u('a_speak')}
                 </button>}
                 {resp.citations.length > 0 && (
                   <details className='cites'>
                     <summary>
-                      {lang === 'be' ? 'Паказаць крыніцу' : 'Показать источник'} ({resp.citations.length})
+                      <Icon name='doc' size={17} />
+                      {lang === 'be' ? 'Крыніцы' : 'Источники'} <span className="cite-count">{resp.citations.length}</span>
                     </summary>
                     {resp.citations.map((c) => {
+                      const link = sourceLink(c.url);
                       const meta = [c.doc_number, c.doc_date, c.location].filter(Boolean).join(' · ');
                       return (
                         <figure className='cite' key={c.chunk_id}>
@@ -403,11 +449,11 @@ export default function Assistant({
                           <figcaption>
                             <strong>{c.doc_title}</strong>
                             {meta && <span> · {meta}</span>}
-                            {c.url && (
+                            {link && (
                               <>
                                 {' '}
-                                <a href={c.url} target='_blank' rel='noreferrer'>
-                                  pravo.by ↗
+                                <a href={link.href} target='_blank' rel='noreferrer'>
+                                  {link.hostname} <Icon name='external' size={14} />
                                 </a>
                               </>
                             )}
@@ -423,7 +469,7 @@ export default function Assistant({
                     <ul>
                       {suggested.map((s) => (
                         <li key={s.id}>
-                          <a href={`#/service/${encodeURIComponent(s.id)}`} onClick={onClose}>
+                          <a href={`#/service/${encodeURIComponent(s.id)}`} onClick={page ? undefined : onClose}>
                             {s.title}
                           </a>
                         </li>
@@ -491,8 +537,8 @@ export default function Assistant({
             {page && (
               <p className='chat-disclaimer'>
                 {lang === 'be'
-                  ? 'Veda V-4 адказвае па нарматыўных актах, але можа памыляцца. Правярайце важныя звесткі.'
-                  : 'Veda V-4 отвечает по нормативным актам, но может ошибаться. Проверяйте важные сведения.'}
+                  ? 'Veda V4.2 адказвае па нарматыўных актах, але можа памыляцца. Правярайце важныя звесткі.'
+                  : 'Veda V4.2 отвечает по нормативным актам, но может ошибаться. Проверяйте важные сведения.'}
               </p>
             )}
           </>

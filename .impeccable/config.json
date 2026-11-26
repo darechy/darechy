@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "pulsing-dot",
+        "value": "*",
+        "files": [
+          "backend/app/admin/index.html"
+        ],
+        "createdAt": "2026-11-26T14:14:49.515Z",
+        "reason": "Reviewed diagnostic status: it animates only during a pending diagnostic request, stops in finally, and honors reduced motion."
+      }
+    ]
+  }
+}

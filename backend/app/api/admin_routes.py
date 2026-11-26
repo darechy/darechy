@@ -110,6 +110,17 @@ def admin_logo() -> FileResponse:
     return FileResponse(BACKEND_DIR.parent / "frontend" / "public" / "logo.svg", media_type="image/svg+xml")
 
 
+@admin_router.get("/fonts/{name}", include_in_schema=False)
+def admin_font(name: str) -> FileResponse:
+    if name == "manrope.css":
+        media_type = "text/css"
+    elif name in {f"manrope-{subset}-wght-normal.woff2" for subset in ("latin", "cyrillic", "cyrillic-ext")}:
+        media_type = "font/woff2"
+    else:
+        raise HTTPException(status_code=404)
+    return FileResponse(BACKEND_DIR.parent / "frontend" / "public" / "fonts" / name, media_type=media_type)
+
+
 @admin_router.post("/diagnostics/chat", response_model=ChatResponse)
 def diagnostic_chat(
     body: ChatRequest, request: Request, _: Settings = Depends(require_admin)

@@ -20,6 +20,12 @@ import "./veda.css";
 import "./unify.css";
 import "./chatgpt.css";
 import "./plans.css";
+import "./shell.css";
+import "./public-editorial.css";
+import "./operations.css";
+import "./veda-chat.css";
+import "./surface-texture.css";
+import "./field-focus.css";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

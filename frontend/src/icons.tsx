@@ -1,5 +1,9 @@
 const thumb = 'M7 10h-4v11h4z M7 10l4-7c2 0 3 2 2 4l-1 3h6a2 2 0 0 1 2 2l-1 7a2 2 0 0 1-2 2H7';
 const PATHS = {
+  sidebar: 'M3 5h18v14H3z M9 5v14',
+  search: 'M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13z M15.2 15.2 20 20',
+  down: 'M12 4v15m-6-6 6 6 6-6',
+  external: 'M13 5h6v6m0-6-9 9 M10 5H5v14h14v-5',
   like: thumb,
   dislike: thumb,
   copy: 'M8 8h12a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1z M4 16H3V3h13v1',
