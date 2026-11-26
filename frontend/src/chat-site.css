@@ -1,61 +1,86 @@
-/* Чат ИИ в стиле всего сайта: общая шапка, белые карточки с рамкой #dce3f5, кобальтовый акцент,
-   радиус --radius и шрифт сайта. Переопределяет раскладку «как в ChatGPT» из chatgpt.css. Подключается последним. */
+/* Окно ИИ-чата (#/chat): раскладка как в ChatGPT — боковая панель, колонка сообщений, поле-«таблетка» —
+   но в стиле ДаРэчы: логотип Veda, кобальт и индиго, стеклянные поверхности и фон с «потоками» линий, как на главной.
+   Переопределяет карточки из прошлой версии и подстраивает chatgpt.css. Подключается последним. */
 
-:root {
-  --chat-top: 72px;
+/* Как в ChatGPT, чат занимает весь экран: шапка сайта на этой странице скрыта. */
+#root:has(.asst.chat-page.is-open) > .hdr {
+  display: none;
 }
 
-@media (max-width: 1040px) {
-  :root {
-    --chat-top: 60px;
+.asst.chat-page {
+  --cg-side: rgb(240 244 255 / 72%);
+  --cg-hover: rgb(35 56 131 / 7%);
+  --cg-active: rgb(35 56 131 / 12%);
+  --cg-bubble: #e4e9ff;
+  --cg-composer: rgb(255 255 255 / 90%);
+  --cg-line: rgb(35 56 131 / 14%);
+  --cg-accent: #233883;
+  --cg-col: 780px;
+  inset: 0;
+  z-index: 31;
+  isolation: isolate;
+  overflow: hidden;
+  color: var(--ink);
+  font-family: var(--sans);
+  background:
+    radial-gradient(ellipse 60% 50% at 88% 0%, rgb(90 75 242 / 17%), transparent 70%),
+    radial-gradient(ellipse 55% 45% at 0% 100%, rgb(35 56 131 / 15%), transparent 70%),
+    #f6f8ff;
+}
+
+/* Фоновые «потоки» линий, как на главной странице. */
+.asst.chat-page::before {
+  content: '';
+  position: absolute;
+  inset: -8% -4%;
+  z-index: -1;
+  pointer-events: none;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1200 800' preserveAspectRatio='xMidYMid slice'%3E%3Cg fill='none' stroke='%235546f5' stroke-opacity='0.30' stroke-width='1.1'%3E%3Cpath d='M-60 360 C230 320,725 230,1260 120'/%3E%3Cpath d='M-60 369 C230 307,725 220,1260 138'/%3E%3Cpath d='M-60 378 C230 294,725 210,1260 156'/%3E%3Cpath d='M-60 387 C230 281,725 200,1260 174'/%3E%3Cpath d='M-60 396 C230 268,725 190,1260 192'/%3E%3Cpath d='M-60 405 C230 255,725 180,1260 210'/%3E%3Cpath d='M-60 414 C230 242,725 170,1260 228'/%3E%3Cpath d='M-60 423 C230 229,725 160,1260 246'/%3E%3Cpath d='M-60 432 C230 216,725 150,1260 264'/%3E%3Cpath d='M-60 441 C230 203,725 140,1260 282'/%3E%3Cpath d='M-60 450 C230 190,725 130,1260 300'/%3E%3Cpath d='M-60 459 C230 177,725 120,1260 318'/%3E%3Cpath d='M-60 468 C230 164,725 110,1260 336'/%3E%3Cpath d='M-60 477 C230 151,725 100,1260 354'/%3E%3Cpath d='M-60 486 C230 138,725 90,1260 372'/%3E%3Cpath d='M-60 495 C230 125,725 80,1260 390'/%3E%3Cpath d='M-60 504 C230 112,725 70,1260 408'/%3E%3C/g%3E%3Cg fill='none' stroke='%23233883' stroke-opacity='0.20' stroke-width='1.1'%3E%3Cpath d='M-60 440 C230 480,725 570,1260 680'/%3E%3Cpath d='M-60 431 C230 493,725 580,1260 662'/%3E%3Cpath d='M-60 422 C230 506,725 590,1260 644'/%3E%3Cpath d='M-60 413 C230 519,725 600,1260 626'/%3E%3Cpath d='M-60 404 C230 532,725 610,1260 608'/%3E%3Cpath d='M-60 395 C230 545,725 620,1260 590'/%3E%3Cpath d='M-60 386 C230 558,725 630,1260 572'/%3E%3Cpath d='M-60 377 C230 571,725 640,1260 554'/%3E%3Cpath d='M-60 368 C230 584,725 650,1260 536'/%3E%3Cpath d='M-60 359 C230 597,725 660,1260 518'/%3E%3Cpath d='M-60 350 C230 610,725 670,1260 500'/%3E%3Cpath d='M-60 341 C230 623,725 680,1260 482'/%3E%3Cpath d='M-60 332 C230 636,725 690,1260 464'/%3E%3Cpath d='M-60 323 C230 649,725 700,1260 446'/%3E%3Cpath d='M-60 314 C230 662,725 710,1260 428'/%3E%3Cpath d='M-60 305 C230 675,725 720,1260 410'/%3E%3Cpath d='M-60 296 C230 688,725 730,1260 392'/%3E%3C/g%3E%3C/svg%3E") center / cover no-repeat;
+  animation: chat-streams 48s ease-in-out infinite alternate;
+}
+
+@keyframes chat-streams {
+  from {
+    transform: translate3d(-2%, 1.5%, 0);
+  }
+
+  to {
+    transform: translate3d(2%, -2%, 0);
   }
 }
 
-/* Чат открывается под шапкой сайта, а не поверх неё. */
-.asst.chat-page {
-  --cg-side: #ffffff;
-  --cg-hover: #eef2ff;
-  --cg-active: #e3ebff;
-  --cg-bubble: var(--primary);
-  --cg-composer: #ffffff;
-  --cg-line: #dce3f5;
-  --cg-accent: var(--primary);
-  --cg-col: 820px;
-  inset: var(--chat-top) 0 0 0;
-  z-index: 19;
-  background: radial-gradient(ellipse at 70% 0%, #e8eeff 0, transparent 55%), #f8faff;
-  color: var(--ink);
-  font-family: var(--sans);
+.asst.chat-page .chat-workspace {
+  position: relative;
+  z-index: 1;
 }
 
-/* Боковая панель: белая карточка, как остальные блоки сайта. Логотип и «На главную» уже есть в шапке. */
+/* Боковая панель: матовое стекло, логотип сверху, «Новый чат» и история. */
 .asst.chat-page .chat-sidebar {
-  gap: 4px;
-  padding: 12px;
-  background: #ffffff;
-  border-right: 1px solid #dce3f5;
-  backdrop-filter: none;
+  z-index: 2;
+  gap: 2px;
+  padding: 10px;
+  background: var(--cg-side);
+  border-right: 1px solid rgb(35 56 131 / 10%);
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
 }
 
-.asst.chat-page .chat-sidebar .chat-brand,
-.asst.chat-page .chat-sidebar .chat-home {
+.asst.chat-page .chat-sidebar .chat-brand {
+  min-height: 52px;
+  margin-bottom: 8px;
+}
+
+.asst.chat-page .chat-sidebar .chat-brand::before {
   display: none;
 }
 
 .asst.chat-page .chat-sidebar :is(a, button) {
-  border-radius: var(--radius);
+  border-radius: 12px;
 }
 
 .asst.chat-page .chat-sidebar .chat-newchat {
-  justify-content: center;
-  background: var(--primary);
-  color: #ffffff;
   font-weight: 600;
-}
-
-.asst.chat-page .chat-sidebar .chat-newchat:hover:not(:disabled) {
-  background: var(--primary-dark);
-  color: #ffffff;
+  color: var(--cg-accent);
 }
 
 .asst.chat-page .chat-history-label {
@@ -63,78 +88,81 @@
   letter-spacing: 0.08em;
 }
 
-/* Шапка чата */
+/* Шапка чата: прозрачная, без линии, название модели акцентным цветом. */
 .asst.chat-page .asst-head {
-  background: #ffffff;
-  border-bottom: 1px solid #dce3f5;
+  background: transparent;
+  border: 0;
   backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 .asst.chat-page .asst-head h2 {
   font-family: var(--sans);
   font-weight: 700;
+  color: var(--cg-accent);
 }
 
-/* Сообщения: вопрос — кобальтовый пузырь, ответ — белая карточка с логотипом Veda. */
+/* Сообщения: вопрос — мягкий индиго-пузырь, ответ — без рамки, с логотипом Veda слева. */
 .asst.chat-page .msg-user {
-  padding: 12px 18px;
-  background: var(--primary);
-  color: #ffffff;
-  border-radius: var(--radius);
+  padding: 10px 18px;
+  background: var(--cg-bubble);
+  color: var(--ink);
+  border-radius: 22px;
 }
 
 .asst.chat-page .msg-bot {
-  max-width: 100%;
-  padding: 18px 20px 12px 72px;
-  background: #ffffff;
-  border: 1px solid #dce3f5;
-  border-radius: var(--radius);
-  box-shadow: var(--glass-shadow, none);
-}
-
-.asst.chat-page .msg-bot::before {
-  left: 18px;
-  top: 16px;
-  width: 40px;
-  height: 40px;
+  padding: 0 0 0 60px;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
 }
 
 .asst.chat-page .msg-error {
   border: 1px solid #e4c8c8;
-  border-radius: var(--radius);
+  border-radius: 14px;
 }
 
 .asst.chat-page .cite {
-  background: #f8faff;
-  border: 1px solid #dce3f5;
-  border-radius: var(--radius);
+  background: rgb(255 255 255 / 72%);
+  border: 1px solid var(--cg-line);
+  border-radius: 14px;
 }
 
 .asst.chat-page .cites summary,
 .asst.chat-page .suggested a {
-  background: #ffffff;
-  border-color: #dce3f5;
+  background: rgb(255 255 255 / 72%);
+  border-color: var(--cg-line);
 }
 
 .asst.chat-page .cites summary:hover,
 .asst.chat-page .suggested a:hover {
-  border-color: var(--primary);
-  background: #f8faff;
+  background: #ffffff;
+  border-color: rgb(85 70 245 / 45%);
 }
 
-/* Поле ввода: белая карточка, при фокусе кобальтовая подсветка, как у полей на сайте. */
+/* Пустой чат: крупный логотип и заголовок с фирменным градиентом. */
+.asst.chat-page .asst-empty h1 {
+  background: linear-gradient(120deg, #233883 10%, #5546f5 90%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Поле ввода: стеклянная «таблетка», при фокусе индиго-подсветка. */
 .asst.chat-page .asst-form,
 .asst.chat-page .asst-form:focus-within {
-  background: #ffffff;
-  border: 1px solid #dce3f5;
-  border-radius: 20px;
-  box-shadow: var(--glass-shadow, none);
-  backdrop-filter: none;
+  background: var(--cg-composer);
+  border: 1px solid rgb(35 56 131 / 16%);
+  border-radius: 28px;
+  box-shadow: 0 10px 34px rgb(35 56 131 / 12%), inset 0 1px #ffffff;
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
 }
 
 .asst.chat-page .asst-form:focus-within {
-  border-color: var(--primary);
-  box-shadow: 0 0 0 3px rgb(35 56 131 / 14%);
+  border-color: rgb(85 70 245 / 55%);
+  box-shadow: 0 10px 34px rgb(85 70 245 / 18%), 0 0 0 3px rgb(85 70 245 / 12%);
 }
 
 .asst.chat-page .asst-form > input:focus-visible {
@@ -142,7 +170,11 @@
 }
 
 .asst.chat-page .asst-form > .btn-primary {
-  background: var(--primary);
+  background: linear-gradient(135deg, #2c449e, #5546f5);
+}
+
+.asst.chat-page .asst-form > .btn-primary:enabled:hover {
+  background: linear-gradient(135deg, #233883, #4538d6);
 }
 
 .asst.chat-page .asst-form > .btn-primary:disabled {
@@ -150,34 +182,37 @@
 }
 
 .asst.chat-page .composer-mode fieldset {
-  border-radius: var(--radius);
+  background: rgb(255 255 255 / 94%);
+  border-radius: 16px;
 }
 
-/* Подсказки под полем: такие же «чипы», как на остальных страницах. */
+/* Подсказки: белые «таблетки». */
 .asst.chat-page .chat-starters .chip {
-  background: #ffffff;
-  border: 1px solid #dce3f5;
-  border-radius: var(--radius);
+  background: rgb(255 255 255 / 78%);
+  border: 1px solid var(--cg-line);
+  border-radius: 999px;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
 }
 
 .asst.chat-page .chat-starters .chip:hover {
-  border-color: var(--primary);
+  background: #ffffff;
+  border-color: rgb(85 70 245 / 45%);
+}
+
+.asst.chat-page .chat-disclaimer {
+  color: rgb(60 72 120 / 70%);
 }
 
 @media (max-width: 680px) {
   .asst.chat-page .chat-sidebar,
   .asst.chat-page[data-history-open=false] .chat-sidebar {
-    background: #ffffff;
+    background: rgb(244 247 255 / 96%);
   }
+}
 
-  .asst.chat-page .msg-bot {
-    padding: 14px 14px 10px 60px;
-  }
-
-  .asst.chat-page .msg-bot::before {
-    left: 12px;
-    top: 12px;
-    width: 36px;
-    height: 36px;
+@media (prefers-reduced-motion: reduce) {
+  .asst.chat-page::before {
+    animation: none;
   }
 }

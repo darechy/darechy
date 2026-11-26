@@ -1,14 +1,21 @@
-/* Блок «Госуслуги рядом» на главной: карта и данные OpenStreetMap, ключи и регистрация не нужны.
-   Плитки карты — tile.openstreetmap.org (библиотека Leaflet), поиск учреждений — Overpass API,
-   местоположение — геолокация браузера.
+/* Блок «Госуслуги рядом» на главной.
+   Карта — Яндекс Карты (JS API 2.1), ключ VITE_YANDEX_MAPS_KEY в frontend/.env.local (см. frontend/.env.example).
+   Список учреждений — ТОЛЬКО OpenStreetMap (Overpass API), ключи и регистрация не нужны.
+   Поиск Яндекса по организациям не используется: на него не тратятся запросы и токены.
+   Без ключа карты список всё равно работает, вместо карты показывается заглушка.
    Логи: в консоли браузера (F12) строки с префиксом [NearbyMap].
    Показываем только государственные учреждения: найденное фильтруется по названию и тегам объекта. */
-import * as L from 'leaflet';
-import 'leaflet/dist/leaflet.css';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { Lang } from './i18n';
 import './nearby.css';
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+declare global {
+  interface Window {
+    ymaps?: any;
+  }
+}
 
 type Coords = [number, number];
 type Category = { id: string; ru: string; be: string; match: RegExp };
@@ -25,14 +32,13 @@ type Place = {
 type Origin = { coords: Coords; real: boolean };
 type Status = 'idle' | 'locating' | 'searching' | 'ready' | 'error';
 
+const KEY = import.meta.env.VITE_YANDEX_MAPS_KEY as string | undefined;
 const MINSK: Coords = [53.9006, 27.559];
 const MAX_SHOWN = 8;
 const MAX_DIST = 25000;
 const OSM_RADIUS = 10000;
 const LOG = '[NearbyMap]';
 const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
-const TILES = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
-const ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>';
 
 const ALL = { id: 'all', ru: 'Все', be: 'Усе' };
 const CATEGORIES: Category[] = [
@@ -62,10 +68,11 @@ const T = {
     empty: 'Рядом ничего не нашлось. Попробуйте другой тип учреждения.',
     error: 'Не удалось получить список учреждений. Попробуйте позже.',
     osmNote: 'Список собран из открытых данных OpenStreetMap: часть учреждений могла не попасть в него.',
+    nokey: 'Карта сейчас недоступна, но список учреждений ниже работает.',
     route: 'Маршрут',
     you: 'Вы здесь',
     mapLabel: 'Карта государственных учреждений',
-    credit: 'Данные © участники OpenStreetMap. Часы работы и адрес лучше уточнить перед визитом.',
+    credit: 'Карта — Яндекс Карты, список учреждений — данные © участники OpenStreetMap. Часы работы и адрес лучше уточнить перед визитом.',
   },
   be: {
     title: 'Дзяржаўныя ўстановы побач',
@@ -78,12 +85,31 @@ const T = {
     empty: 'Побач нічога не знайшлося. Паспрабуйце іншы тып установы.',
     error: 'Не ўдалося атрымаць спіс ўстаноў. Паспрабуйце пазней.',
     osmNote: 'Спіс зобраны з адкрытых дадзеных OpenStreetMap: частка ўстаноў магла не трапіць у яго.',
+    nokey: 'Карта зараз недаступная, але спіс устаноў ніжэй працуе.',
     route: 'Маршрут',
     you: 'Вы тут',
     mapLabel: 'Карта дзяржаўных ўстаноў',
-    credit: 'Даныя © удзельнікі OpenStreetMap. Гадзіны працы і адрас лепш удакладніць перад візітам.',
+    credit: 'Карта — Яндэкс Карты, спіс устаноў — даныя © удзельнікі OpenStreetMap. Гадзіны працы і адрас лепш удакладніць перад візітам.',
   },
 } as const;
+
+let loader: Promise<any> | null = null;
+
+function loadYmaps(key: string): Promise<any> {
+  if (loader) return loader;
+  loader = new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = `https://api-maps.yandex.ru/2.1/?apikey=${encodeURIComponent(key)}&lang=ru_RU`;
+    script.async = true;
+    script.onload = () => (window.ymaps ? window.ymaps.ready(() => resolve(window.ymaps)) : reject(new Error('ymaps')));
+    script.onerror = () => {
+      loader = null;
+      reject(new Error('ymaps'));
+    };
+    document.head.appendChild(script);
+  });
+  return loader;
+}
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? c);
 
@@ -162,9 +188,8 @@ export default function NearbyMap({ lang }: { lang: Lang }) {
   const t = T[lang];
   const sectionRef = useRef<HTMLElement | null>(null);
   const mapEl = useRef<HTMLDivElement | null>(null);
-  const mapRef = useRef<L.Map | null>(null);
-  const layerRef = useRef<L.LayerGroup | null>(null);
-  const marks = useRef(new Map<string, L.CircleMarker>());
+  const mapRef = useRef<any>(null);
+  const marks = useRef(new Map<string, any>());
   const [started, setStarted] = useState(false);
   const [origin, setOrigin] = useState<Origin | null>(null);
   const [denied, setDenied] = useState(false);
@@ -198,7 +223,7 @@ export default function NearbyMap({ lang }: { lang: Lang }) {
     );
   }, []);
 
-  // Карту и поиск запускаем, когда блок появился на экране.
+  // Геолокацию и поиск запускаем, когда блок появился на экране.
   useEffect(() => {
     const el = sectionRef.current;
     if (!el || !('IntersectionObserver' in window)) {
@@ -218,6 +243,7 @@ export default function NearbyMap({ lang }: { lang: Lang }) {
     return () => io.disconnect();
   }, [locate]);
 
+  // Список учреждений: только OpenStreetMap.
   useEffect(() => {
     if (!origin) return;
     let cancelled = false;
@@ -228,7 +254,7 @@ export default function NearbyMap({ lang }: { lang: Lang }) {
     searchOsm(origin.coords)
       .then((list) => {
         if (cancelled) return;
-        console.info(`${LOG} ИСТОЧНИК: OpenStreetMap (Overpass), после фильтра «госучреждения» осталось объектов: ${list.length}`);
+        console.info(`${LOG} ИСТОЧНИК списка: OpenStreetMap (Overpass), после фильтра «госучреждения» осталось объектов: ${list.length}`);
         setAll(list.filter((p) => p.dist <= MAX_DIST).sort((a, b) => a.dist - b.dist));
         setStatus('ready');
       })
@@ -243,68 +269,68 @@ export default function NearbyMap({ lang }: { lang: Lang }) {
     };
   }, [origin]);
 
-  // Сама карта: плитки OpenStreetMap через Leaflet.
+  // Виджет карты: Яндекс Карты. Метки ставим по списку из OpenStreetMap.
   useEffect(() => {
-    if (!started || !mapEl.current) return;
-    const map = L.map(mapEl.current, { center: MINSK, zoom: 12, scrollWheelZoom: false });
-    L.tileLayer(TILES, { maxZoom: 19, attribution: ATTRIBUTION }).addTo(map);
-    layerRef.current = L.layerGroup().addTo(map);
-    mapRef.current = map;
-    // Колесо мыши приближает карту только после клика по ней, чтобы не мешать прокрутке страницы.
-    map.once('focus', () => map.scrollWheelZoom.enable());
-    const timer = window.setTimeout(() => map.invalidateSize(), 0);
-    const marksOnMap = marks.current;
+    if (!KEY || !started) return;
+    let cancelled = false;
+    loadYmaps(KEY)
+      .then((ymaps) => {
+        if (cancelled || !mapEl.current) return;
+        const center = origin?.coords ?? MINSK;
+        if (!mapRef.current) {
+          mapRef.current = new ymaps.Map(
+            mapEl.current,
+            { center, zoom: 12, controls: ['zoomControl'] },
+            { suppressMapOpenBlock: true },
+          );
+        }
+        const map = mapRef.current;
+        map.geoObjects.removeAll();
+        marks.current.clear();
+        if (origin?.real) {
+          map.geoObjects.add(
+            new ymaps.Placemark(origin.coords, { hintContent: t.you }, { preset: 'islands#circleDotIcon', iconColor: '#233883' }),
+          );
+        }
+        shown.forEach((p) => {
+          const mark = new ymaps.Placemark(
+            p.coords,
+            { hintContent: esc(p.name), balloonContentHeader: esc(p.name), balloonContentBody: esc(p.address) },
+            { preset: 'islands#governmentCircleIcon', iconColor: '#2563eb' },
+          );
+          mark.events.add('click', () => setActive(p.id));
+          marks.current.set(p.id, mark);
+          map.geoObjects.add(mark);
+        });
+        const bounds = map.geoObjects.getBounds();
+        if (bounds && shown.length) map.setBounds(bounds, { checkZoomRange: true, zoomMargin: 56 });
+        else map.setCenter(center, 12);
+      })
+      .catch(() => undefined);
     return () => {
-      window.clearTimeout(timer);
-      map.remove();
-      mapRef.current = null;
-      layerRef.current = null;
-      marksOnMap.clear();
+      cancelled = true;
     };
-  }, [started]);
-
-  useEffect(() => {
-    const map = mapRef.current;
-    const layer = layerRef.current;
-    if (!map || !layer) return;
-    layer.clearLayers();
-    marks.current.clear();
-    const center = origin?.coords ?? MINSK;
-    const points: Coords[] = [];
-    if (origin?.real) {
-      L.circleMarker(origin.coords, { radius: 8, color: '#ffffff', weight: 3, fillColor: '#233883', fillOpacity: 1 })
-        .bindTooltip(esc(t.you))
-        .addTo(layer);
-      points.push(origin.coords);
-    }
-    shown.forEach((p) => {
-      const mark = L.circleMarker(p.coords, { radius: 9, color: '#ffffff', weight: 2, fillColor: '#2563eb', fillOpacity: 0.95 })
-        .bindTooltip(esc(p.name))
-        .bindPopup(`<strong>${esc(p.name)}</strong>${p.address ? `<br>${esc(p.address)}` : ''}`);
-      mark.on('click', () => setActive(p.id));
-      mark.addTo(layer);
-      marks.current.set(p.id, mark);
-      points.push(p.coords);
-    });
-    if (points.length > 1) map.fitBounds(L.latLngBounds(points), { padding: [40, 40], maxZoom: 16 });
-    else map.setView(points[0] ?? center, 12);
   }, [started, origin, shown, t.you]);
 
   useEffect(() => {
     const mark = active ? marks.current.get(active) : undefined;
-    const map = mapRef.current;
-    if (!mark || !map) return;
-    map.flyTo(mark.getLatLng(), Math.max(map.getZoom(), 15), { duration: 0.6 });
-    mark.openPopup();
+    if (!mark || !mapRef.current) return;
+    mapRef.current.panTo(mark.geometry.getCoordinates(), { flying: true }).then(() => mark.balloon.open());
   }, [active]);
+
+  useEffect(
+    () => () => {
+      mapRef.current?.destroy();
+      mapRef.current = null;
+    },
+    [],
+  );
 
   const busy = status === 'locating' || status === 'searching';
   const routeHref = (p: Place) => {
     const to = `${p.coords[0]},${p.coords[1]}`;
-    if (origin?.real) {
-      return `https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route=${origin.coords[0]},${origin.coords[1]}%3B${to}`;
-    }
-    return `https://www.openstreetmap.org/?mlat=${p.coords[0]}&mlon=${p.coords[1]}#map=17/${p.coords[0]}/${p.coords[1]}`;
+    const from = origin?.real ? `${origin.coords[0]},${origin.coords[1]}` : '';
+    return `https://yandex.by/maps/?rtext=${from}~${to}&rtt=auto`;
   };
 
   return (
@@ -337,6 +363,7 @@ export default function NearbyMap({ lang }: { lang: Lang }) {
         <div className='nearby-map' ref={mapEl} role='region' aria-label={t.mapLabel} />
         <div className='nearby-list-wrap'>
           <div aria-live='polite'>
+            {!KEY && <p className='nearby-note'>{t.nokey}</p>}
             {denied && status !== 'locating' && <p className='nearby-note'>{t.denied}</p>}
             {status === 'locating' && <p className='nearby-note'>{t.locating}</p>}
             {status === 'searching' && <p className='nearby-note'>{t.searching}</p>}
