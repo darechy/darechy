@@ -1,21 +1,21 @@
-# Рантайм
+# Runtime
 fastapi>=0.115
 uvicorn[standard]>=0.30
 pydantic-settings>=2.4
 httpx>=0.27
 python-multipart>=0.0.9
 
-# Необязательные аккаунты и планы (Postgres). Импортируется лениво:
-# без драйвера и без базы остальной API работает.
+# Optional accounts and plans (Postgres). Imported lazily:
+# without the driver and without a database the rest of the API works.
 psycopg[binary]>=3.2
 
-# Telegram-бот (текст). Голос (faster-whisper, pypdf) — опционально,
-# импортируются лениво: без них API и текст-бот работают.
+# Telegram bot (text). Voice (faster-whisper, pypdf) is optional,
+# imported lazily: the API and the text bot work without them.
 aiogram>=3.13
 
-# Парсинг PDF-актов корпуса
+# Parsing PDF acts of the corpus
 pypdf>=4
 
-# Dev / тесты / линтер
+# Dev / tests / linter
 pytest>=8
 ruff>=0.6
