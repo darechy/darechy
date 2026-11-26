@@ -419,7 +419,7 @@ export default function PlansPage({ onLogin, onSignedOut }: { onLogin: () => voi
                 <div className='account-services'>
                   <h3>{tx('Госуслуги и документы', 'Дзяржпаслугі і дакументы')}</h3>
                   <a href='#/cabinet'>{tx('Заявления и запись к врачу', 'Заявы і запіс да ўрача')} <Icon name='arrow' size={16} /></a>
-                  <a href='https://platform.gov.by/'>{tx('Подать заявление на Е-Паслуге', 'Падаць заяву на Е-Паслузе')} <Icon name='external' size={16} /></a>
+                  <a href='https://account.gov.by/'>{tx('Подать заявление на Е-Паслуге', 'Падаць заяву на Е-Паслузе')} <Icon name='external' size={16} /></a>
                 </div>
                 <button className='btn btn-outline' type='button' onClick={() => void signOut()}>
                   {tx('Выйти', 'Выйсці')}

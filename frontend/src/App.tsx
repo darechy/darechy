@@ -395,7 +395,7 @@ function Shell() {
     <AppCtx.Provider value={ctx}>
       {KIOSK ? (
         <KioskApp key={session} route={route} />
-      ) : route.name !== "chat" && (
+      ) : (
         <>
           <a className='skip' href='#main' onClick={(e) => { e.preventDefault(); document.getElementById('main')?.focus(); }}>
             {t('skip')}
@@ -439,43 +439,47 @@ function Shell() {
               </nav>
             </div>
           </header>
-          <main ref={mainRef} id='main' tabIndex={-1}>
-            {route.name === 'home' && (
-              <>
-                <Home />
-                {!signedIn && (
-                  <section className='wrap reg-cta' aria-labelledby='reg-cta-h'>
-                    <div>
-                      <h2 id='reg-cta-h'>{lang === 'be' ? 'Захавайце свой план' : 'Сохраните свой план'}</h2>
-                      <p>
-                        {lang === 'be'
-                          ? 'Рэгістрацыя неабавязковая. З акаўнтам планы і адзнакі пра дакументы даступныя з любой прылады.'
-                          : 'Регистрация необязательна. С аккаунтом планы и отметки о документах доступны с любого устройства.'}
-                      </p>
-                    </div>
-                    <button className='btn btn-primary btn-lg' type='button' onClick={() => setAccountMode('register')}>
-                      {lang === 'be' ? 'Зарэгістравацца' : 'Зарегистрироваться'}
-                    </button>
-                  </section>
+          {route.name !== 'chat' && (
+            <>
+              <main ref={mainRef} id='main' tabIndex={-1}>
+                {route.name === 'home' && (
+                  <>
+                    <Home />
+                    {!signedIn && (
+                      <section className='wrap reg-cta' aria-labelledby='reg-cta-h'>
+                        <div>
+                          <h2 id='reg-cta-h'>{lang === 'be' ? 'Захавайце свой план' : 'Сохраните свой план'}</h2>
+                          <p>
+                            {lang === 'be'
+                              ? 'Рэгістрацыя неабавязковая. З акаўнтам планы і адзнакі пра дакументы даступныя з любой прылады.'
+                              : 'Регистрация необязательна. С аккаунтом планы и отметки о документах доступны с любого устройства.'}
+                          </p>
+                        </div>
+                        <button className='btn btn-primary btn-lg' type='button' onClick={() => setAccountMode('register')}>
+                          {lang === 'be' ? 'Зарэгістравацца' : 'Зарегистрироваться'}
+                        </button>
+                      </section>
+                    )}
+                    <NearbyMap lang={lang} />
+                  </>
                 )}
-                <NearbyMap lang={lang} />
-              </>
-            )}
-            {route.name === 'news' && <News lang={lang} articleId={route.id} />}
-            {route.name === 'cabinet' && <DemoCabinet signedIn={signedIn} onLogin={() => setAccountMode('login')} />}
-            {route.name === 'plan' && <PlansPage key={authVersion} onLogin={() => setAccountMode('login')} onSignedOut={() => setSignedIn(false)} />}
-            {route.name === 'situation' && <SituationPage id={route.id} />}
-            {route.name === 'service' && <ServicePage id={route.id} />}
-            {route.name === 'notfound' && <NotFound />}
-          </main>
-          {route.name === 'home' && <OfficialSites be={lang === 'be'} />}
-          <CookieNotice be={lang === 'be'} />
-          <footer className='ftr'>
-            <div className='wrap'>
-              <p><strong>ДаРэчы</strong> · {t('foot_a')}</p>
-              <p className='muted'>{t('foot_b')}</p>
-            </div>
-          </footer>
+                {route.name === 'news' && <News lang={lang} articleId={route.id} />}
+                {route.name === 'cabinet' && <DemoCabinet signedIn={signedIn} onLogin={() => setAccountMode('login')} />}
+                {route.name === 'plan' && <PlansPage key={authVersion} onLogin={() => setAccountMode('login')} onSignedOut={() => setSignedIn(false)} />}
+                {route.name === 'situation' && <SituationPage id={route.id} />}
+                {route.name === 'service' && <ServicePage id={route.id} />}
+                {route.name === 'notfound' && <NotFound />}
+              </main>
+              {route.name === 'home' && <OfficialSites be={lang === 'be'} />}
+              <CookieNotice be={lang === 'be'} />
+              <footer className='ftr'>
+                <div className='wrap'>
+                  <p><strong>ДаРэчы</strong> · {t('foot_a')}</p>
+                  <p className='muted'>{t('foot_b')}</p>
+                </div>
+              </footer>
+            </>
+          )}
         </>
       )}
       {!KIOSK && accountMode && <AccountDialog mode={accountMode} onMode={setAccountMode} onClose={closeAccount} onSignedIn={async () => {

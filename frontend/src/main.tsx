@@ -26,6 +26,9 @@ import "./operations.css";
 import "./veda-chat.css";
 import "./surface-texture.css";
 import "./field-focus.css";
+import "./chat-site.css";
+import "./site-fixes.css";
+import "./anchor-scroll";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
