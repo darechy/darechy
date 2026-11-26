@@ -13,6 +13,7 @@ import { BrandMark } from './icons';
 import { KioskApp } from './Kiosk';
 import NearbyMap from './NearbyMap';
 import { Home, NotFound, ServicePage, SituationPage } from './pages';
+import PlansPage from './Plans';
 import { useRoute } from './router';
 import { stopSpeaking } from './speech';
 import { useU } from './ui';
@@ -162,6 +163,7 @@ function Shell() {
                 <a href='#/situations'>{t('nav_situations')}</a>
                 <a href='#/news'>{lang === 'be' ? 'Навіны' : 'Новости'}</a>
                 <a href='#/services'>{t('nav_services')}</a>
+                <a className='nav-plan' href='#/plan'>Мой план</a>
                 <div className='lang' role='group' aria-label='language'>
                   {(['ru', 'be'] as Lang[]).map((code) => (
                     <button key={code} type='button' aria-pressed={lang === code} onClick={() => setLang(code)}>
@@ -183,6 +185,7 @@ function Shell() {
               </>
             )}
             {route.name === 'news' && <News lang={lang} />}
+            {route.name === 'plan' && <PlansPage />}
             {route.name === 'situation' && <SituationPage id={route.id} />}
             {route.name === 'service' && <ServicePage id={route.id} />}
             {route.name === 'notfound' && <NotFound />}

@@ -19,6 +19,7 @@ import "./glass.css";
 import "./veda.css";
 import "./unify.css";
 import "./chatgpt.css";
+import "./plans.css";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

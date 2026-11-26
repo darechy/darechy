@@ -5,6 +5,10 @@ pydantic-settings>=2.4
 httpx>=0.27
 python-multipart>=0.0.9
 
+# Необязательные аккаунты и планы (Postgres). Импортируется лениво:
+# без драйвера и без базы остальной API работает.
+psycopg[binary]>=3.2
+
 # Telegram-бот (текст). Голос (faster-whisper, pypdf) — опционально,
 # импортируются лениво: без них API и текст-бот работают.
 aiogram>=3.13

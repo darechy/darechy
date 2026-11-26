@@ -6,6 +6,7 @@ export type Route =
   | { name: "situation"; id: string }
   | { name: "service"; id: string }
   | { name: "news" }
+  | { name: "plan" }
   | { name: "chat" }
   | { name: "notfound" };
 
@@ -14,6 +15,7 @@ export function parseHash(hash: string): Route {
   if (parts.length === 0) return { name: "home" };
   const [head, arg] = parts;
   if (head === "news" && !arg) return { name: "news" };
+  if (head === "plan" && !arg) return { name: "plan" };
   if (head === "chat" && !arg) return { name: "chat" };
   if (head === "situations" && !arg) return { name: "home", section: "situations" };
   if (head === "services" && !arg) return { name: "home", section: "services" };

@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.news import news_router
 from app.api.admin_routes import admin_router
 from app.api.integration_routes import integration_router
+from app.api.plan_routes import plans_router
 from app.api.routes import api_router
 from app.chat.orchestrator import Orchestrator
 from app.chat.router import ServiceRouter
@@ -15,6 +16,7 @@ from app.chat.taught import TaughtStore
 from app.core.config import get_settings
 from app.kb.ingest import collect_chunks, load_curated
 from app.llm.client import LlmClient
+from app.plans.store import PlanStore
 from app.retrieval.store import ChunkStore
 from app.services.catalog import build_catalog
 from app.services.draft_store import DraftStore
@@ -31,6 +33,8 @@ async def lifespan(app: FastAPI):
     app.state.settings = settings
     app.state.catalog = build_catalog(settings)
     app.state.voice = VoiceGateway(settings)
+    # Аккаунты и планы: подключение к Postgres ленивое, без базы API всё равно стартует.
+    app.state.plans = PlanStore(settings.database_url)
 
     store = ChunkStore(
         qdrant_url=settings.qdrant_url if settings.use_qdrant else None,
@@ -116,6 +120,7 @@ app.add_middleware(
 )
 
 app.include_router(api_router)
+app.include_router(plans_router)
 app.include_router(integration_router)
 # Админка: правка базы знаний, каталога услуг и доучивание — без изменения кода.
 # Включается только если задан ADMIN_TOKEN.
