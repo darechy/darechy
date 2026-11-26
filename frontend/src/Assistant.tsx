@@ -47,6 +47,15 @@ function CopyMessage({ text, be }: { text: string; be: boolean }) {
   </button>;
 }
 
+function NewChatIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width={20} height={20} fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      <path d="M12 20h9" />
+      <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" />
+    </svg>
+  );
+}
+
 function newSessionId(): string {
   return typeof crypto !== 'undefined' && 'randomUUID' in crypto
     ? crypto.randomUUID()
@@ -244,6 +253,7 @@ export default function Assistant({
     { value: 'deep', label: lang === 'be' ? 'Максімум' : 'Максимум' },
   ] as const;
   const modeLabel = lang === 'be' ? 'Рэжым адказу' : 'Режим ответа';
+  const isEmptyPage = page && messages.length === 0;
 
   const form = (
     <form className='asst-form' onSubmit={onSubmit}>
@@ -294,9 +304,11 @@ export default function Assistant({
       <aside className={`asst ${page ? "chat-page" : ""} ${open ? 'is-open' : ''}`} role={page ? 'main' : 'dialog'} aria-modal={page ? undefined : false} aria-label={t('chat_title')} aria-hidden={!open}>
         {page && <nav className="chat-sidebar" aria-label="Darechy AI">
           <a className="chat-brand" href="#/">Darechy AI</a>
-          <button type="button" onClick={() => switchChat()} disabled={busy || recording || transcribing}>
-            <span aria-hidden="true">＋</span> {lang === 'be' ? 'Новы чат' : 'Новый чат'}
+          <button type="button" className="chat-newchat" onClick={() => switchChat()} disabled={busy || recording || transcribing}>
+            <NewChatIcon />
+            <span>{lang === 'be' ? 'Новы чат' : 'Новый чат'}</span>
           </button>
+          {history.length > 0 && <p className="chat-history-label">Чаты</p>}
           <div className="chat-history" aria-label={lang === 'be' ? 'Гісторыя чатаў' : 'История чатов'}>
             {history.map(chat => <button key={chat.id} type="button"
               aria-current={sessionId.current === chat.id ? 'true' : undefined}
@@ -305,8 +317,12 @@ export default function Assistant({
             </button>)}
           </div>
           {storageFailed && <p role="status">{lang === 'be' ? 'Не ўдалося захаваць гісторыю' : 'Не удалось сохранить историю'}</p>}
+          <a className="chat-home" href="#/">
+            <Icon name="house" size={20} />
+            <span>{lang === 'be' ? 'На галоўную' : 'На главную'}</span>
+          </a>
         </nav>}
-        <div className="chat-workspace">
+        <div className={`chat-workspace${isEmptyPage ? ' is-empty' : ''}`}>
         <header className='asst-head'>
           <div>
             <h2>{page ? 'Veda V-4' : kiosk ? u('k_asst_title') : t('chat_title')}</h2>
@@ -331,16 +347,20 @@ export default function Assistant({
           {messages.length === 0 && (
             <div className='asst-empty'>
               <p>{t('chat_empty')}</p>
-              <p className='asst-try'>{u('a_try')}</p>
-              <ul className='chips'>
-                {EXAMPLES[lang].map((example) => (
-                  <li key={example}>
-                    <button className='chip' type='button' onClick={() => void send(example)}>
-                      {example}
-                    </button>
-                  </li>
-                ))}
-              </ul>
+              {!page && (
+                <>
+                  <p className='asst-try'>{u('a_try')}</p>
+                  <ul className='chips'>
+                    {EXAMPLES[lang].map((example) => (
+                      <li key={example}>
+                        <button className='chip' type='button' onClick={() => void send(example)}>
+                          {example}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
             </div>
           )}
           {messages.map((msg, index) => {
@@ -455,7 +475,27 @@ export default function Assistant({
             {typing && form}
           </div>
         ) : (
-          form
+          <>
+            {form}
+            {isEmptyPage && (
+              <ul className='chips chat-starters'>
+                {EXAMPLES[lang].map((example) => (
+                  <li key={example}>
+                    <button className='chip' type='button' onClick={() => void send(example)}>
+                      {example}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {page && (
+              <p className='chat-disclaimer'>
+                {lang === 'be'
+                  ? 'Veda V-4 адказвае па нарматыўных актах, але можа памыляцца. Правярайце важныя звесткі.'
+                  : 'Veda V-4 отвечает по нормативным актам, но может ошибаться. Проверяйте важные сведения.'}
+              </p>
+            )}
+          </>
         )}
         </div>
       </aside>
