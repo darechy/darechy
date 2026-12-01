@@ -9,7 +9,8 @@
    Без ключа карты список всё равно работает, вместо карты показывается заглушка.
    Если пользователь находится вне Беларуси, показываем центр Минска.
    Логи: в консоли браузера (F12) строки с префиксом [NearbyMap].
-   Показываем только государственные учреждения: найденное фильтруется по названию и тегам объекта. */
+   Фильтр строгий: объект попадает в список, только если его название подходит под категорию (жёсткие фразы, не корни)
+   или это amenity=townhall/register_office. Теги office=* сами по себе не делают объект госучреждением. */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { Lang } from './i18n';
@@ -41,8 +42,8 @@ type Loaded = { elements: any[]; stale: boolean; source: string };
 const KEY = import.meta.env.VITE_YANDEX_MAPS_KEY as string | undefined;
 const MINSK: Coords = [53.9006, 27.559];
 const MAX_SHOWN = 8;
-const MAX_DIST = 25000;
-const OSM_RADIUS = 10000;
+const MAX_DIST = 15000;
+const OSM_RADIUS = 8000;
 const BACKEND_TIMEOUT_MS = 45000;
 const DIRECT_TIMEOUT_MS = 12000;
 const DIRECT_STAGGER_MS = 1000;
@@ -57,20 +58,29 @@ const OVERPASS = [
 const inBelarus = (lat: number, lon: number) => lat >= 51 && lat <= 56.5 && lon >= 23 && lon <= 33;
 
 const ALL = { id: 'all', ru: 'Все', be: 'Усе' };
+// Категория присваивается только по жёстким фразам: одиночные корни («труд», «военн») тянут общественные организации.
 const CATEGORIES: Category[] = [
-  { id: 'zhes', ru: 'ЖЭС', be: 'ЖЭС', match: /жэс|жилищн|жрэо|жрэу|эксплуатац|жыллёв|жыллев/i },
-  { id: 'passport', ru: 'Паспортный стол', be: 'Пашпартны стол', match: /паспорт|пашпарт|миграц|міграц|гражданств|грамадзянств/i },
-  { id: 'military', ru: 'Военкомат', be: 'Ваенкамат', match: /военн|ваенн|комиссариат|камісарыят|военкомат|ваенкамат/i },
-  { id: 'exec', ru: 'Исполком', be: 'Выканкам', match: /исполком|выканкам|исполнительн|выканаўч|администрац|адміністрацы/i },
-  { id: 'zags', ru: 'ЗАГС', be: 'ЗАГС', match: /загс|регистрации актов|рэгістрацыі актаў/i },
-  { id: 'tax', ru: 'Налоговая', be: 'Падатковая', match: /налог|падатк|инспекц|інспекцы/i },
-  { id: 'social', ru: 'Соцзащита', be: 'Сацзахада', match: /социальн|сацыяльн|занятост|занятасц|труд|працы|пенсион|фсзн/i },
+  { id: 'zhes', ru: 'ЖЭС', be: 'ЖЭС', match: /жэс|жрэо|жрэу|жилищн|жыллёв|жыллев/i },
+  { id: 'passport', ru: 'Паспортный стол', be: 'Пашпартны стол', match: /паспортн|пашпартн/i },
+  { id: 'military', ru: 'Военкомат', be: 'Ваенкамат', match: /военкомат|ваенкамат|(военн|ваенн)\S*\s+(комиссариат|камісарыят)/i },
+  {
+    id: 'exec',
+    ru: 'Исполком',
+    be: 'Выканкам',
+    match: /исполком|выканкам|(исполнительн|выканаўч)\S*\s+(комитет|камітэт)|администрация\s+\S+\s+района|адміністрацыя\s+\S+\s+раёна/i,
+  },
+  { id: 'zags', ru: 'ЗАГС', be: 'ЗАГС', match: /загс|регистрации актов гражданского состояния|рэгістрацыі актаў грамадзянскага стану/i },
+  { id: 'tax', ru: 'Налоговая', be: 'Падатковая', match: /налогов\S*\s+инспекц|падатков\S*\s+інспекц|инспекци\S*.*мнс|інспекцы\S*.*мнс/i },
+  { id: 'social', ru: 'Соцзащита', be: 'Сацзахада', match: /социальн\S*\s+защит|сацыяльн\S*\s+абарон|занятост|занятасц|фсзн/i },
 ];
 
-const GOV_NAME =
-  /жэс|жрэо|жрэу|жыллёв|жыллев|военкомат|ваенкамат|(военн|ваенн)\S*\s+(комиссариат|камісарыят)|исполком|выканкам|(исполнительн|выканаўч)\S*\s+(комитет|камітэт)|загс|паспортн|пашпартн|налогов\S*\s+инспекц|падатков\S*\s+інспекц|(социальн|сацыяльн)\S*\s+(защит|абарон)|занятост|занятасц/i;
 const OSM_NAME =
-  'ЖЭС|ЖРЭО|ЖРЭУ|жилищно|жыллёв|паспортн|пашпартн|военн|ваенн|комиссариат|камісарыят|военкомат|исполком|исполнительн|выканкам|выканаўч|ЗАГС|налогов|падатков|социальн|сацыяльн|занятост|занятасц';
+  'ЖЭС|ЖРЭО|ЖРЭУ|ЗАГС|[Жж]илищн|[Жж]ыллёв|[Пп]аспортн|[Пп]ашпартн|' +
+  '[Вв]оенкомат|[Вв]аенкамат|[Вв]оенн.*[Кк]омиссариат|[Вв]аенн.*[Кк]амісарыят|' +
+  '[Ии]сполком|[Вв]ыканкам|[Ии]сполнительн.*[Кк]омитет|[Вв]ыканаўч.*[Кк]амітэт|' +
+  '[Аа]дминистрация .*[Рр]айона|[Аа]дміністрацыя .*[Рр]аёна|' +
+  '[Нн]алогов.*[Ии]нспекц|[Пп]адатков.*[Іі]нспекц|[Ии]нспекци.*МНС|[Іі]нспекцыя.*МНС|' +
+  '[Сс]оциальн.*[Зз]ащит|[Сс]ацыяльн.*[Аа]барон|[Зз]анятост|[Зз]анятасц|ФСЗН';
 
 const T = {
   ru: {
@@ -103,7 +113,7 @@ const T = {
     error: 'Не ўдалося атрымаць спіс ўстаноў. Націсніце «Абнавіць месцазнаходжанне», каб паўтарыць.',
     osmNote: 'Спіс зобраны з адкрытых дадзеных OpenStreetMap: частка ўстаноў магла не трапіць у яго.',
     stale: 'Серверы OpenStreetMap зараз недаступныя, паказаны захаваны раней спіс.',
-    nokey: 'Карта зараз недаступная, але спіс устаноў ніжэй працуе.',
+    nokey: 'Карта зараз недаступная, але спіс ўстаноў ніжэй працуе.',
     route: 'Маршрут',
     you: 'Вы тут',
     mapLabel: 'Карта дзяржаўных ўстаноў',
@@ -142,14 +152,17 @@ function distance(a: Coords, b: Coords): number {
   return 2 * 6371000 * Math.asin(Math.sqrt(h));
 }
 
+// Запрос для запасного пути (прямой вызов зеркал из браузера): тот же лёгкий bbox-запрос, что и на бэкенде.
 function buildQuery(c: Coords): string {
-  const around = `(around:${OSM_RADIUS},${c[0]},${c[1]})`;
+  const r = OSM_RADIUS + 1500;
+  const dLat = r / 111320;
+  const dLon = r / (111320 * Math.max(Math.cos((c[0] * Math.PI) / 180), 0.2));
+  const bbox = [c[0] - dLat, c[1] - dLon, c[0] + dLat, c[1] + dLon].map((v) => v.toFixed(5)).join(',');
   return (
-    `[out:json][timeout:12];(` +
-    `nwr["name"~"${OSM_NAME}",i]${around};` +
-    `nwr["name:ru"~"${OSM_NAME}",i]${around};` +
-    `nwr["amenity"~"^(townhall|register_office)$"]${around};` +
-    `);out tags center 250;`
+    `[out:json][timeout:15][bbox:${bbox}];(` +
+    `nwr["amenity"~"^(townhall|register_office)$"];` +
+    `nwr["name"~"${OSM_NAME}"];` +
+    `);out tags center 500;`
   );
 }
 
@@ -219,11 +232,6 @@ function parsePlaces(elements: any[], c: Coords): Place[] {
     if (!name) continue;
     if (tags.shop || /^(restaurant|cafe|fast_food|bar|pub|pharmacy|bank|clinic|hospital|school|kindergarten|place_of_worship)$/.test(tags.amenity ?? '')) continue;
     const text = `${name} ${tags.name ?? ''}`;
-    const govTag =
-      ['government', 'tax', 'administrative', 'military'].includes(tags.office) ||
-      ['townhall', 'register_office', 'public_building'].includes(tags.amenity) ||
-      Boolean(tags.government);
-    if (!govTag && !GOV_NAME.test(text)) continue;
     const cats = CATEGORIES.filter(
       (k) => k.match.test(text) || (k.id === 'exec' && tags.amenity === 'townhall') || (k.id === 'zags' && tags.amenity === 'register_office'),
     ).map((k) => k.id);
