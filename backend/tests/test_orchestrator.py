@@ -201,3 +201,101 @@ def test_distress_with_legal_question_keeps_citations(env):
     response = orch.answer(ChatRequest(message="У меня умер муж, какой размер пособия?"))
     assert response.answer.startswith("Мне жаль")
     assert response.citations
+
+
+@pytest.mark.parametrize("message", ["Слушай, давай просто поболтаем", "Можно пообщаться?", "Давай пагаворым"])
+def test_casual_chat_bypasses_retrieval(env, monkeypatch, message):
+    settings, store = env
+
+    def unexpected_search(*args, **kwargs):
+        pytest.fail("Casual chat should not retrieve legal documents")
+
+    monkeypatch.setattr(store, "search", unexpected_search)
+    orch = Orchestrator(settings, store, FakeLlm(chat_script=["Конечно. Что у вас нового?"]))
+    response = orch.answer(ChatRequest(message=message, session_id="casual"))
+    assert response.source == "conversation"
+    assert response.citations == []
+    assert not response.refusal
+
+
+@pytest.mark.parametrize("message", ["Как у тебя дела?", "Ну как у вас дела?", "Як у цябе справы?", "Привет", "Спасибо"])
+def test_social_check_in_uses_model_even_in_existing_chat(env, monkeypatch, message):
+    settings, store = env
+
+    def unexpected_search(*args, **kwargs):
+        pytest.fail("A standalone social check-in should not retrieve legal documents")
+
+    monkeypatch.setattr(store, "search", unexpected_search)
+    llm = FakeLlm(chat_script=["Ответ, сформулированный моделью."])
+    orchestrator = Orchestrator(settings, store, llm)
+    orchestrator.sessions.append_exchange("existing", "Как получить пособие?", "Вот список документов.")
+    response = orchestrator.answer(ChatRequest(message=message, session_id="existing"))
+    assert response.source == "conversation"
+    assert response.answer == "Ответ, сформулированный моделью."
+    assert len(llm.chat_calls) == 1
+    assert "Вот список документов." in llm.chat_calls[0][1]
+    assert not response.refusal
+
+
+def test_model_can_reply_without_search_to_unclassified_conversation(env, monkeypatch):
+    settings, store = env
+
+    def unexpected_search(*args, **kwargs):
+        pytest.fail("The model chose conversation, so retrieval must not run")
+
+    monkeypatch.setattr(store, "search", unexpected_search)
+    llm = FakeLlm(chat_script=["CHAT: Звучит здорово!"])
+    orch = Orchestrator(settings, store, llm)
+    orch.sessions.append_exchange("existing", "Когда подавать заявление?", "Уточни, какую услугу ты выбрал.")
+    response = orch.answer(ChatRequest(message="Я сегодня наконец отдохнул", session_id="existing"))
+    assert response.answer == "Звучит здорово!"
+    assert response.source == "conversation"
+    assert len(llm.chat_calls) == 1
+
+
+@pytest.mark.parametrize("decision", ["SEARCH", "неожиданный формат", None])
+def test_ambiguous_followup_searches_if_model_does_not_choose_chat(env, monkeypatch, decision):
+    settings, store = env
+    seen = []
+
+    def record_search(query, *args, **kwargs):
+        seen.append(query)
+        return []
+
+    monkeypatch.setattr(store, "search", record_search)
+    llm = FakeLlm(chat_script=[decision])
+    orch = Orchestrator(settings, store, llm)
+    orch.sessions.append_exchange("existing", "Какие условия?", "Речь о выплате.")
+    orch.answer(ChatRequest(message="А если обращаться позже?", session_id="existing"))
+    assert seen
+    assert len(llm.chat_calls) == 2
+    assert "Не отвечай на исходный вопрос по существу" in llm.chat_calls[-1][0]
+
+
+def test_model_identity_routes_to_conversation_without_search(env, monkeypatch):
+    settings, store = env
+    llm = FakeLlm(chat_script=["Я Veda, работаю на Qwen."])
+
+    def unexpected_search(*args, **kwargs):
+        pytest.fail("A question about the model should not search legal texts")
+
+    monkeypatch.setattr(store, "search", unexpected_search)
+    response = Orchestrator(settings, store, llm).answer(ChatRequest(message="какая ты модель?"))
+    assert response.answer == "Я Veda, работаю на Qwen."
+    assert response.source == "conversation"
+    assert settings.llm_model in llm.chat_calls[0][0]
+
+
+@pytest.mark.parametrize(("generated", "expected"), [
+    ("Я не могу подтвердить, какой акт тут применяется. О какой стране речь?",
+     "Я не могу подтвердить, какой акт тут применяется. О какой стране речь?"),
+    ("Я не могу подтвердить. Обратитесь в ведомство 12.", REFUSAL_TEMPLATE),
+])
+def test_refusal_can_be_rephrased_without_changing_grounding(env, generated, expected):
+    settings, store = env
+    llm = FakeLlm(chat_script=[generated])
+    response = Orchestrator(settings, store, llm).answer(
+        ChatRequest(message="Какой закон регулирует добычу полезных ископаемых на Марсе?")
+    )
+    assert response.refusal and response.citations == []
+    assert response.answer == expected

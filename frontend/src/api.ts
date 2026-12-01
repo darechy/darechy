@@ -90,10 +90,67 @@ async function getJson<T>(url: string): Promise<T> {
 export const fetchServices = () => getJson<Service[]>("/api/services");
 export const fetchSituations = () => getJson<Situation[]>("/api/situations");
 
+function portalAuthHeaders(): Record<string, string> {
+  const token = getToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+export type ChatQuota = { limit: number; remaining: number | null };
+
+export async function fetchChatQuota(signal?: AbortSignal): Promise<ChatQuota> {
+  const res = await fetch('/api/chat/quota', { headers: portalAuthHeaders(), signal, cache: 'no-store' });
+  if (!res.ok) throw new ApiError(await readError(res), res.status);
+  return res.json() as Promise<ChatQuota>;
+}
+
+export async function streamChat(
+  body: ChatRequest, file: File | null, signal: AbortSignal, onChunk: (text: string) => void,
+): Promise<ChatResponse> {
+  const headers = portalAuthHeaders();
+  let payload: BodyInit;
+  if (file) {
+    const form = new FormData();
+    form.append('file', file);
+    form.append('message', body.message);
+    if (body.session_id) form.append('session_id', body.session_id);
+    if (body.effort) form.append('effort', body.effort);
+    payload = form;
+  } else {
+    headers['Content-Type'] = 'application/json';
+    payload = JSON.stringify(body);
+  }
+  const res = await fetch(file ? '/api/chat/attachment/stream' : '/api/chat/stream', {
+    method: 'POST', headers, body: payload, signal,
+  });
+  if (!res.ok) throw new ApiError(await readError(res), res.status);
+  if (!res.body) throw new Error('Не удалось открыть поток ответа.');
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      buffer += decoder.decode(value, { stream: !done });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() ?? '';
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        const event = JSON.parse(line);
+        if (event.type === 'delta') onChunk(event.text);
+        if (event.type === 'done') return event.response as ChatResponse;
+        if (event.type === 'error') throw new Error(event.message);
+      }
+      if (done) throw new Error('Ответ прервался. Попробуйте ещё раз.');
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+}
+
 export async function postChat(body: ChatRequest): Promise<ChatResponse> {
   const res = await fetch("/api/chat", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { ...portalAuthHeaders(), "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
   if (!res.ok) throw new Error(await readError(res));

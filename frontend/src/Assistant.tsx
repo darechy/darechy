@@ -3,7 +3,8 @@ import type { FormEvent } from 'react';
 
 import VedaMark from './VedaMark';
 
-import { postChat, transcribe, type ChatResponse } from './api';
+import { ApiError, fetchChatQuota, postChat, streamChat, transcribe, type ChatQuota, type ChatResponse } from './api';
+import ThinkingStatus from './ThinkingStatus';
 import { AppCtx } from './context';
 import { EXAMPLES, useT } from './i18n';
 import { BrandMark, Icon } from './icons';
@@ -13,7 +14,7 @@ import { useU } from './ui';
 export type AssistantRequest = { text?: string; serviceId?: string; voice?: boolean; nonce: number } | null;
 
 type Msg =
-  | { role: 'user'; text: string }
+  | { role: 'user'; text: string; attachment?: string }
   | { role: 'bot'; resp: ChatResponse; rating?: 'like' | 'dislike' }
   | { role: 'error'; text: string };
 
@@ -78,11 +79,15 @@ export default function Assistant({
   page = false,
   onClose,
   request,
+  signedIn = false,
+  onLogin,
 }: {
   open: boolean;
   page?: boolean;
   onClose: () => void;
   request: AssistantRequest;
+  signedIn?: boolean;
+  onLogin?: () => void;
 }) {
   const { t, lang } = useT();
   const u = useU();
@@ -113,7 +118,18 @@ export default function Assistant({
   const [messages, setMessages] = useState<Msg[]>(() => history[0]?.messages ?? []);
   const [storageFailed, setStorageFailed] = useState(false);
   const [effort, setEffort] = useState<'quick' | 'standard' | 'deep'>('standard');
+  const [attachment, setAttachment] = useState<File | null>(null);
+  const [attachmentError, setAttachmentError] = useState('');
+  const fileInput = useRef<HTMLInputElement>(null);
   const [input, setInput] = useState('');
+  const [draftReply, setDraftReply] = useState('');
+  const generation = useRef<AbortController | null>(null);
+  const draftRef = useRef('');
+  const followTail = useRef(true);
+  useEffect(() => {
+    if (!open) generation.current?.abort();
+    return () => generation.current?.abort();
+  }, [open]);
   const [busy, setBusy] = useState(false);
   const [recording, setRecording] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
@@ -154,7 +170,23 @@ export default function Assistant({
     setServiceId(undefined);
     setMessages(chat?.messages ?? []);
     setInput('');
+    setAttachment(null);
+    setAttachmentError('');
   }
+
+  const [quota, setQuota] = useState<ChatQuota | null>(null);
+  const [quotaFailed, setQuotaFailed] = useState(false);
+  const [quotaVersion, refreshQuota] = useState(0);
+  useEffect(() => {
+    if (!page || !open) return;
+    const controller = new AbortController();
+    fetchChatQuota(controller.signal).then(value => {
+      if (!controller.signal.aborted) { setQuota(value); setQuotaFailed(false); }
+    }).catch(() => {
+      if (!controller.signal.aborted) { setQuota(null); setQuotaFailed(true); }
+    });
+    return () => controller.abort();
+  }, [page, open, signedIn, quotaVersion]);
 
   const modeMenu = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
@@ -185,19 +217,49 @@ export default function Assistant({
   const pushError = (text: string) => setMessages((prev) => [...prev, { role: 'error', text }]);
 
   const send = async (raw: string) => {
-    const message = raw.trim();
+    const file = page ? attachment : null;
+    const message = raw.trim() || (file ? (lang === 'be' ? 'Сцісла растлумач, што ў гэтым файле.' : 'Кратко объясни, что в этом файле.') : '');
     if (!message || busyRef.current) return;
+    if (page && effort === 'deep' && !signedIn) {
+      if (modeMenu.current) modeMenu.current.open = false;
+      onLogin?.();
+      return;
+    }
+    const controller = new AbortController();
+    generation.current = controller;
+    draftRef.current = '';
+    followTail.current = true;
+    setDraftReply('');
     busyRef.current = true;
     setBusy(true);
     setInput('');
-    setMessages((prev) => [...prev, { role: 'user', text: message }]);
+    setAttachment(null);
+    setAttachmentError('');
+    setMessages((prev) => [...prev, { role: 'user', text: message, attachment: file?.name }]);
     try {
-      const resp = await postChat({ message, session_id: sessionId.current, service_id: serviceRef.current, top_k: effort === 'quick' ? 4 : effort === 'deep' ? 8 : 6, effort });
+      const body = { message, session_id: sessionId.current, service_id: serviceRef.current, top_k: effort === 'quick' ? 4 : effort === 'deep' ? 8 : 6, effort };
+      const resp = page ? await streamChat(body, file, controller.signal, text => {
+        draftRef.current += text;
+        setDraftReply(draftRef.current);
+      }) : await postChat(body);
       setMessages((prev) => [...prev, { role: 'bot', resp }]);
       if (kiosk) speak(resp.answer, lang);
     } catch (err) {
-      pushError(`${t('chat_err')}: ${err instanceof Error ? err.message : String(err)}`);
+      if (controller.signal.aborted) {
+        const partial = draftRef.current.trim();
+        if (partial) setMessages(previous => [...previous, {
+          role: 'bot', resp: { answer: partial, citations: [], refusal: false, suggested_services: [], latency_ms: 0 },
+        }]);
+      } else {
+        setInput(raw);
+        if (file) setAttachment(file);
+        if (err instanceof ApiError && err.status === 401 && effort === 'deep') onLogin?.();
+        pushError(`${t('chat_err')}: ${err instanceof Error ? err.message : String(err)}`);
+      }
     } finally {
+      generation.current = null;
+      setDraftReply('');
+      if (page && effort === 'deep') refreshQuota(version => version + 1);
       busyRef.current = false;
       setBusy(false);
     }
@@ -254,6 +316,10 @@ export default function Assistant({
   }, [messages, busy]);
 
   useEffect(() => {
+    if (draftReply && followTail.current) endRef.current?.scrollIntoView({ block: 'end', behavior: 'instant' });
+  }, [draftReply]);
+
+  useEffect(() => {
     if (!open) {
       stopSpeaking();
       if (recorder.current?.state === 'recording') {
@@ -287,9 +353,20 @@ export default function Assistant({
   ] as const;
   const modeLabel = lang === 'be' ? 'Рэжым адказу' : 'Режим ответа';
   const isEmptyPage = page && messages.length === 0;
+  const activeMode = modes.findIndex(mode => mode.value === effort);
+  const fileLabel = lang === 'be' ? 'Далучыць файл' : 'Прикрепить файл';
+  const fileTypes = '.pdf,.txt,.md,.csv,.json,.log,.py,.js,.ts,.tsx,.html,.css,.yaml,.yml';
 
   const form = (
-    <form className='asst-form' onSubmit={onSubmit}>
+    <form className={`asst-form${page ? ' veda-composer' : ''}`} onSubmit={onSubmit}>
+      {page && (attachment || attachmentError) && <div className="composer-files">
+        {attachment && <div className="composer-file">
+          <Icon name="doc" size={18} />
+          <span title={attachment.name}>{attachment.name}</span>
+          <button className="icon-btn" type="button" aria-label={lang === 'be' ? 'Выдаліць файл' : 'Удалить файл'} onClick={() => setAttachment(null)}><Icon name="close" size={18} /></button>
+        </div>}
+        {attachmentError && <p role="alert">{attachmentError}</p>}
+      </div>}
       {!kiosk && (
         <button
           className={`mic ${recording ? 'is-rec' : ''}`}
@@ -309,25 +386,56 @@ export default function Assistant({
         disabled={recording}
         aria-label={t('chat_ph')}
       />
-      {page && <details className="composer-mode" ref={modeMenu}>
+      {page && <>
+        <input ref={fileInput} type="file" hidden accept={fileTypes} tabIndex={-1} onChange={event => {
+          const file = event.currentTarget.files?.[0];
+          event.currentTarget.value = '';
+          if (!file) return;
+          if (file.size > 2 * 1024 * 1024) {
+            setAttachmentError(lang === 'be' ? 'Файл павінен быць не большы за 2 МБ.' : 'Размер файла должен быть не больше 2 МБ.');
+            return;
+          }
+          setAttachmentError('');
+          setAttachment(file);
+        }} />
+        <button type="button" className="icon-btn composer-attach" aria-label={fileLabel} title={fileLabel} disabled={busy} onClick={() => fileInput.current?.click()}>
+          <Icon name="plus" size={22} />
+        </button>
+      </>}
+      {page && <details className="composer-mode" ref={modeMenu} onToggle={event => { if (event.currentTarget.open) refreshQuota(version => version + 1); }}>
         <summary aria-label={modeLabel + ': ' + modes.find(mode => mode.value === effort)?.label}>
-          <strong>Veda V4.2</strong>
-          <span className="composer-mode-value" key={effort}>{modes.find(mode => mode.value === effort)?.label}</span>
+          <span className="composer-model-name">Veda V4.2</span>
+          <span className="composer-mode-value" key={effort}>{modes[activeMode].label}</span>
         </summary>
-        <fieldset disabled={busy}>
-          <legend>{modeLabel}</legend>
-          <div className="composer-segments">
-            {modes.map(mode => <label key={mode.value}>
-              <input type="radio" name="answer-effort" checked={effort === mode.value}
-                onChange={() => setEffort(mode.value)} />
-              <span>{mode.label}</span>
-            </label>)}
+        <fieldset className="effort-panel" disabled={busy}>
+          <legend className="effort-sr">{modeLabel}</legend>
+          <div className="effort-head">
+            <div><strong>{modes[activeMode].label}</strong><small>Veda V4.2</small></div>
+            <button type="button" className="icon-btn effort-reset" aria-label={lang === 'be' ? 'Скінуць рэжым' : 'Сбросить режим'} onClick={() => setEffort('standard')}><Icon name="reset" size={19} /></button>
           </div>
+          <div className="effort-slider" data-effort={effort}>
+            <span className="effort-fill" aria-hidden="true"><i /></span>
+            <span className="effort-dots" aria-hidden="true"><i /><i /><i /></span>
+            <input type="range" min={0} max={2} step={1} value={activeMode} aria-label={modeLabel} aria-valuetext={modes[activeMode].label}
+              onChange={event => setEffort(modes[Number(event.target.value)].value)} />
+          </div>
+          <p className="effort-limit" aria-live="polite">
+            {quota?.remaining != null
+              ? (lang === 'be' ? `Максімум: засталося ${quota.remaining} з ${quota.limit} сёння` : `Максимум: осталось ${quota.remaining} из ${quota.limit} сегодня`)
+              : quota
+                ? (lang === 'be' ? `Максімум: ${quota.limit} у дзень пасля ўваходу` : `Максимум: ${quota.limit} в день после входа`)
+                : quotaFailed
+                  ? (lang === 'be' ? 'Ліміт пакуль недаступны' : 'Лимит пока недоступен')
+                  : (lang === 'be' ? 'Удакладняем дзённы ліміт…' : 'Уточняем дневной лимит…')}
+          </p>
         </fieldset>
       </details>}
-      <button className='btn btn-primary' type='submit' aria-label={t('send')} disabled={busy || recording || transcribing || !input.trim()}>
-        {page ? <span className='chat-send-icon'><Icon name='arrow' size={20} /></span> : t('send')}
-      </button>
+      {page && busy ? <button className='btn btn-primary chat-stop' type='button' aria-label={lang === 'be' ? 'Спыніць адказ' : 'Остановить ответ'}
+        onClick={() => generation.current?.abort()}><Icon name='stop' size={18} /></button> :
+        <button className='btn btn-primary' type='submit' aria-label={t('send')} disabled={busy || recording || transcribing || (!input.trim() && !attachment)}>
+          {page ? <span className='chat-send-icon'><Icon name='arrow' size={20} /></span> : t('send')}
+        </button>}
+
     </form>
   );
 
@@ -383,7 +491,10 @@ export default function Assistant({
           )}
         </header>
 
-        <div className='asst-body' aria-live='polite'>
+        <div className='asst-body' aria-live='polite' onScroll={event => {
+          const body = event.currentTarget;
+          followTail.current = body.scrollHeight - body.scrollTop - body.clientHeight < 90;
+        }}>
           {messages.length === 0 && (
             <div className='asst-empty'>
               {page && <VedaMark />}
@@ -409,6 +520,7 @@ export default function Assistant({
             if (msg.role === 'user') {
               return (
                 <div key={index} className='msg msg-user'>
+                  {msg.attachment && <span className="message-file"><Icon name="doc" size={17} />{msg.attachment}</span>}
                   {msg.text}
                   {page && <div className="message-actions"><CopyMessage key={sessionId.current} text={msg.text} be={lang === 'be'} /></div>}
                 </div>
@@ -497,11 +609,11 @@ export default function Assistant({
               </div>
             );
           })}
-          {busy && (
-            <div className='msg msg-bot msg-thinking' role='status'>
-          <span className='thinking-pulse' aria-hidden='true' />
-              {t('thinking')}
-            </div>
+          {page && draftReply && <div className='msg msg-bot msg-streaming'>
+            <div className='msg-text veda-prose'><Suspense fallback={<p>{draftReply}</p>}><VedaAnswer text={draftReply} /></Suspense></div>
+          </div>}
+          {busy && !draftReply && (
+            <ThinkingStatus />
           )}
           <div ref={endRef} />
         </div>

@@ -1,0 +1,205 @@
+.asst.chat-page .veda-composer {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+}
+.asst.chat-page .veda-composer > input:not([type=file]) { grid-area: 2 / 1 / 3 / -1; }
+.asst.chat-page .veda-composer > input[type=file] { display: none; }
+.asst.chat-page .veda-composer > .composer-files { grid-area: 1 / 1 / 2 / -1; min-width: 0; }
+.asst.chat-page .veda-composer > .composer-attach { grid-area: 3 / 1; }
+.asst.chat-page .veda-composer > .composer-mode { position: static; grid-area: 3 / 2; justify-self: end; }
+.asst.chat-page .veda-composer > .mic { grid-area: 3 / 3; }
+.asst.chat-page .veda-composer > .btn-primary { grid-area: 3 / 4; }
+.composer-mode > summary { min-height: 44px; }
+.composer-attach {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  min-height: 44px;
+  border: 1px solid var(--cg-line);
+  border-radius: 50%;
+  background: #eef2ff;
+}
+.composer-attach:hover { background: #e3eaff; }
+.composer-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 5px 2px 10px;
+  width: fit-content;
+  max-width: 100%;
+  border: 1px solid var(--cg-line);
+  border-radius: 12px;
+  background: #f5f7ff;
+}
+.composer-file > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.composer-file > svg, .composer-file > button { flex: none; }
+.composer-file > button { padding: 6px; min-width: 36px; min-height: 36px; }
+.composer-files > [role=alert] { font-size: .86rem; color: #8b2c39; padding-block: 4px; }
+.message-file { display: flex; align-items: center; gap: 7px; font-size: .83rem; margin-bottom: 6px; overflow-wrap: anywhere; }
+
+.asst.chat-page .composer-mode fieldset.effort-panel {
+  width: min(276px, calc(100vw - 40px));
+  min-width: 0;
+  padding: 12px;
+  inset: auto 10px 62px auto;
+  border: 1px solid #3e507d;
+  border-radius: 22px;
+  box-shadow: 0 10px 34px rgb(35 56 131 / 14%);
+  background: #202c50;
+  color: #f3f6ff;
+}
+.effort-sr { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
+.effort-head { display: grid; grid-template-columns: 36px 1fr 36px; align-items: start; text-align: center; gap: 5px; }
+.effort-head > svg { margin: 7px auto; color: #a7b8ea; }
+.effort-head > div { display: grid; gap: 1px; }
+.effort-head strong { color: #b9caff; font-size: 1rem; }
+.effort-head small, .effort-reset { color: #c0ccec; }
+.effort-reset { display: grid; place-items: center; min-width: 36px; min-height: 36px; padding: 0; }
+.effort-slider { position: relative; display: grid; align-items: center; margin-top: 8px; }
+.effort-dots {
+  pointer-events: none;
+  position: absolute;
+  inset: 0 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.effort-dots i { width: 5px; height: 5px; border-radius: 50%; background: #8998c0; }
+.asst.chat-page .effort-slider > input[type=range] {
+  appearance: none;
+  position: relative;
+  min-width: 0;
+  width: 100%;
+  height: 36px;
+  padding: 2px;
+  margin: 0;
+  border: 1px solid #53648f;
+  border-radius: 100px;
+  background: transparent;
+  cursor: pointer;
+  box-sizing: border-box;
+}
+.effort-slider { border-radius: 100px; background: #39476c; }
+.effort-slider input::-webkit-slider-thumb { appearance: none; width: 29px; height: 29px; border: 1px solid #d1dcfa; border-radius: 50%; background: #fff; box-shadow: 0 2px 7px rgb(35 56 131 / 19%); }
+.effort-slider input::-moz-range-thumb { width: 29px; height: 29px; border: 1px solid #d1dcfa; border-radius: 50%; background: #fff; }
+
+/* Keep the same glass, blue edges and pill-shaped controls as the portal. */
+.asst.chat-page :is(button, .chat-sidebar a, .suggested a, .composer-mode > summary, .cites > summary) {
+  border-radius: 999px;
+}
+.asst.chat-page .chat-sidebar :is(a, button) {
+  border-radius: 999px;
+  min-height: 42px;
+}
+.asst.chat-page .chat-sidebar .chat-newchat {
+  background: linear-gradient(135deg, #fff, #e7edff);
+  border-color: #d4def9;
+}
+.asst.chat-page .chat-sidebar .chat-history [aria-current] {
+  background: #e0e8ff;
+  color: #23439b;
+}
+.asst.chat-page .chat-history button { padding-inline: 14px; }
+.asst.chat-page .asst-head .icon-btn,
+.asst.chat-page .message-actions button { border-radius: 50%; }
+.asst.chat-page .message-actions button:hover { background: #e8eeff; }
+.asst.chat-page .veda-composer {
+  border-radius: 30px;
+  background: linear-gradient(145deg, rgb(255 255 255 / 91%), rgb(233 239 255 / 84%));
+}
+.asst.chat-page .veda-composer:focus-within {
+  background: linear-gradient(145deg, rgb(255 255 255 / 94%), rgb(233 239 255 / 86%));
+}
+.asst.chat-page .veda-composer > input:not([type=file]),
+.asst.chat-page .veda-composer > input:not([type=file]):is(:focus, :focus-visible) {
+  border: 0;
+  outline: none;
+  box-shadow: none;
+  background: transparent;
+}
+.asst.chat-page .veda-composer > input:not([type=file])::placeholder { color: #627198; }
+.asst.chat-page .composer-mode > summary {
+  padding-inline: 13px;
+  background: #eaf0ff;
+  color: #223871;
+}
+.asst.chat-page .composer-mode > summary:hover,
+.asst.chat-page .composer-mode[open] > summary { background: #e0e9ff; }
+.asst.chat-page .composer-mode-value { color: inherit; }
+.asst.chat-page .message-file {
+  width: fit-content;
+  padding: 5px 9px;
+  border: 1px solid #d4def9;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 66%);
+}
+.asst.chat-page .composer-file { border-radius: 999px; }
+.asst.chat-page .chat-disclaimer { text-wrap: pretty; }
+@media (max-width: 680px) {
+  .asst.chat-page .veda-composer { border-radius: 24px; }
+  .asst.chat-page .composer-mode > summary { padding-inline: 10px; gap: 4px; }
+}
+
+.asst.chat-page .veda-composer > .btn-primary {
+  inline-size: 44px;
+  block-size: 44px;
+  min-inline-size: 44px;
+  padding: 0;
+  border-radius: 50%;
+}
+.asst.chat-page .veda-composer > .chat-stop svg { fill: currentColor; }
+.asst.chat-page .veda-composer > .composer-attach { background: transparent; border: 0; }
+.asst.chat-page .veda-composer > .composer-attach:hover { background: #e8eeff; }
+.asst.chat-page .composer-model-name { font-size: .82rem; font-weight: 720; }
+.asst.chat-page .composer-mode-value { font-weight: 520; opacity: .82; }
+.effort-limit { color: #c0ccec; text-align: center; font-size: .74rem; margin-top: 7px; }
+.asst.chat-page .msg-streaming { animation: none; }
+@media(max-width: 360px) {
+  .asst.chat-page .composer-model-name { font-size: .68rem; }
+  .asst.chat-page .composer-mode-value { font-size: .72rem; }
+}
+
+.asst.chat-page .composer-mode fieldset.effort-panel {
+  border-color: #dbe4f8;
+  background: rgb(249 251 255 / 98%);
+  color: var(--ink);
+}
+.effort-head { position: relative; display: block; padding-inline: 39px; }
+.effort-head strong { color: #2b4aab; font-weight: 640; }
+.effort-head small, .effort-head .effort-reset, .effort-limit { color: #596a96; }
+.effort-head .effort-reset { position: absolute; inset: -3px 0 auto auto; }
+.effort-slider { background: #e8edfb; isolation: isolate; }
+.asst.chat-page .effort-slider > input[type=range] { border-color: #d9e2f8; }
+.effort-fill {
+  position: absolute;
+  inset: 1px auto 1px 1px;
+  width: 0;
+  overflow: clip;
+  border-radius: 100px;
+  background: linear-gradient(90deg, #a0b7ff, #7698ff);
+  transition: width .38s cubic-bezier(.22,.8,.25,1);
+  pointer-events: none;
+}
+.effort-slider[data-effort=standard] .effort-fill { width: 50%; }
+.effort-slider[data-effort=deep] .effort-fill {
+  width: calc(100% - 2px);
+  background: linear-gradient(100deg, #a6b8ff, #7388fa 57%, #8668f4);
+}
+.effort-fill i {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(96deg, transparent 18%, rgb(255 255 255 / 66%) 52%, transparent 78%);
+  opacity: 0;
+}
+.effort-slider[data-effort=standard] .effort-fill i { animation: effort-fly .72s ease-out both; }
+.effort-slider[data-effort=deep] .effort-fill i { animation: effort-fly .85s cubic-bezier(.16,.75,.33,1) 2 both; }
+@keyframes effort-fly {
+  0% { transform: translateX(-105%) skewX(-15deg); opacity: 0; }
+  35% { opacity: .82; }
+  100% { transform: translateX(105%) skewX(-15deg); opacity: 0; }
+}
+@media(prefers-reduced-motion: reduce) {
+  .effort-fill { transition: none; }
+  .effort-slider[data-effort] .effort-fill i { animation: none; }
+}

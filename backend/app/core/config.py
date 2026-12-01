@@ -1,6 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent.parent
@@ -29,13 +30,13 @@ class Settings(BaseSettings):
     # многоязычная. `multilingual-e5-large` в Ollama нет (404 в реестре).
     embedding_model: str = "bge-m3"
     embedding_dim: int = 1024
-    # Ollama держит модель в памяти после запроса. Чат выгружаем сразу: на 8 ГБ
-    # одновременно с эмбеддингами ему места нет. Эмбеддинги греются чаще — дольше.
-    chat_keep_alive: str = "30s"
+    # Оставляем модель между репликами, чтобы не загружать её заново после пауз.
+    chat_keep_alive: str = "3m"
     embed_keep_alive: str = "5m"
     # Потолок длины ответа модели. 400 токенов ≈ 17 с на 1.7b; без лимита
     # модель выдаёт до 1500 токенов и ответ идёт больше минуты.
     max_new_tokens: int = 180
+    chat_deep_daily_limit: int = Field(default=10, ge=1)
     # Скоуп поиска по услуге и ИИ-роутер. Флаги нужны, чтобы можно было
     # честно сравнить качество с ними и без, а не верить на слово.
     service_scoping: bool = True

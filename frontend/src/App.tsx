@@ -487,9 +487,9 @@ function Shell() {
         setSignedIn(true);
         setAuthVersion(version => version + 1);
         setAccountMode(null);
-        window.location.hash = '/cabinet';
+        if (route.name !== 'chat') window.location.hash = '/cabinet';
       }} />}
-      <Assistant key={session} page={!KIOSK} open={KIOSK ? open : route.name === "chat"} onClose={closeAssistant} request={request} />
+      <Assistant key={session} page={!KIOSK} signedIn={signedIn} onLogin={() => setAccountMode('login')} open={KIOSK ? open : route.name === "chat"} onClose={closeAssistant} request={request} />
       {KIOSK && warn && (
         <div className='k-warn' role='alertdialog' aria-label={u('k_still')}>
           <div className='k-warn-card'>

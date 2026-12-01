@@ -41,6 +41,13 @@
   background: var(--primary);
   animation: thinking-pulse 1.4s ease-in-out infinite;
 }
+.thinking-status-announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
 @keyframes thinking-pulse {
   50% { opacity: .45; transform: scale(.78); }
 }

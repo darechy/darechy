@@ -35,6 +35,12 @@ CREATE TABLE IF NOT EXISTS user_sessions (
     user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     expires_at TIMESTAMPTZ NOT NULL
 );
+CREATE TABLE IF NOT EXISTS deep_usage (
+    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    day TEXT NOT NULL,
+    used INTEGER NOT NULL,
+    PRIMARY KEY (user_id, day)
+);
 CREATE TABLE IF NOT EXISTS plans (
     id BIGSERIAL PRIMARY KEY,
     user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -63,6 +69,12 @@ CREATE TABLE IF NOT EXISTS user_sessions (
     token_hash TEXT PRIMARY KEY,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     expires_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS deep_usage (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    day TEXT NOT NULL,
+    used INTEGER NOT NULL,
+    PRIMARY KEY (user_id, day)
 );
 CREATE TABLE IF NOT EXISTS plans (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -121,6 +133,21 @@ class _PgBackend:
     def init(self) -> None:
         with self._connect() as conn:
             conn.execute(PG_SCHEMA)
+
+    def take_deep_slot(self, user_id: int, day: str, limit: int) -> bool:
+        with self._connect() as conn:
+            return conn.execute(
+                "INSERT INTO deep_usage (user_id, day, used) VALUES (%s, %s, 1) "
+                "ON CONFLICT (user_id, day) DO UPDATE SET used = deep_usage.used + 1 "
+                "WHERE deep_usage.used < %s RETURNING used",
+                (user_id, day, limit),
+            ).fetchone() is not None
+
+    def deep_used(self, user_id: int, day: str) -> int:
+        with self._connect() as conn:
+            row = conn.execute("SELECT used FROM deep_usage WHERE user_id = %s AND day = %s",
+                               (user_id, day)).fetchone()
+            return row["used"] if row else 0
 
     def create_user(self, email: str, password_hash: str) -> dict | None:
         with self._connect() as conn:
@@ -226,6 +253,21 @@ class _SqliteBackend:
                 yield conn
         finally:
             conn.close()
+
+    def take_deep_slot(self, user_id: int, day: str, limit: int) -> bool:
+        with self._tx() as conn:
+            return conn.execute(
+                "INSERT INTO deep_usage (user_id, day, used) VALUES (?, ?, 1) "
+                "ON CONFLICT (user_id, day) DO UPDATE SET used = deep_usage.used + 1 "
+                "WHERE deep_usage.used < ? RETURNING used",
+                (user_id, day, limit),
+            ).fetchone() is not None
+
+    def deep_used(self, user_id: int, day: str) -> int:
+        with self._tx() as conn:
+            row = conn.execute("SELECT used FROM deep_usage WHERE user_id = ? AND day = ?",
+                               (user_id, day)).fetchone()
+            return row["used"] if row else 0
 
     def create_user(self, email: str, password_hash: str) -> dict | None:
         with self._tx() as conn:

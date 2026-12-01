@@ -1,5 +1,8 @@
 const thumb = 'M7 10h-4v11h4z M7 10l4-7c2 0 3 2 2 4l-1 3h6a2 2 0 0 1 2 2l-1 7a2 2 0 0 1-2 2H7';
 const PATHS = {
+  plus: 'M12 5v14M5 12h14',
+  bolt: 'M14 2L4 14h7l-1 8 10-12h-7z',
+  reset: 'M3 12a9 9 0 1 1 2.6 6.4M3 5v7h7',
   sidebar: 'M3 5h18v14H3z M9 5v14',
   search: 'M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13z M15.2 15.2 20 20',
   down: 'M12 4v15m-6-6 6 6 6-6',

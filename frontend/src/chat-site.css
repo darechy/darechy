@@ -1,5 +1,5 @@
 /* Окно ИИ-чата (#/chat): раскладка как в ChatGPT — боковая панель, колонка сообщений, поле-«таблетка» —
-   но в стиле ДаРэчы: логотип Veda, кобальт и индиго, стеклянные поверхности и фон с «потоками» линий, как на главной.
+   но в стиле ДаРэчы: логотип Veda, кобальт и индиго, стеклянные поверхности и фон с мягким свечением.
    Переопределяет карточки из прошлой версии и подстраивает chatgpt.css. Подключается последним. */
 
 /* Как в ChatGPT, чат занимает весь экран: шапка сайта на этой странице скрыта. */
@@ -28,25 +28,25 @@
     #f6f8ff;
 }
 
-/* Фоновые «потоки» линий, как на главной странице. */
+/* Diffused light moves behind the composer and recedes in an active chat. */
 .asst.chat-page::before {
   content: '';
   position: absolute;
-  inset: -8% -4%;
+  inset: -9%;
   z-index: -1;
   pointer-events: none;
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1200 800' preserveAspectRatio='xMidYMid slice'%3E%3Cg fill='none' stroke='%235546f5' stroke-opacity='0.30' stroke-width='1.1'%3E%3Cpath d='M-60 360 C230 320,725 230,1260 120'/%3E%3Cpath d='M-60 369 C230 307,725 220,1260 138'/%3E%3Cpath d='M-60 378 C230 294,725 210,1260 156'/%3E%3Cpath d='M-60 387 C230 281,725 200,1260 174'/%3E%3Cpath d='M-60 396 C230 268,725 190,1260 192'/%3E%3Cpath d='M-60 405 C230 255,725 180,1260 210'/%3E%3Cpath d='M-60 414 C230 242,725 170,1260 228'/%3E%3Cpath d='M-60 423 C230 229,725 160,1260 246'/%3E%3Cpath d='M-60 432 C230 216,725 150,1260 264'/%3E%3Cpath d='M-60 441 C230 203,725 140,1260 282'/%3E%3Cpath d='M-60 450 C230 190,725 130,1260 300'/%3E%3Cpath d='M-60 459 C230 177,725 120,1260 318'/%3E%3Cpath d='M-60 468 C230 164,725 110,1260 336'/%3E%3Cpath d='M-60 477 C230 151,725 100,1260 354'/%3E%3Cpath d='M-60 486 C230 138,725 90,1260 372'/%3E%3Cpath d='M-60 495 C230 125,725 80,1260 390'/%3E%3Cpath d='M-60 504 C230 112,725 70,1260 408'/%3E%3C/g%3E%3Cg fill='none' stroke='%23233883' stroke-opacity='0.20' stroke-width='1.1'%3E%3Cpath d='M-60 440 C230 480,725 570,1260 680'/%3E%3Cpath d='M-60 431 C230 493,725 580,1260 662'/%3E%3Cpath d='M-60 422 C230 506,725 590,1260 644'/%3E%3Cpath d='M-60 413 C230 519,725 600,1260 626'/%3E%3Cpath d='M-60 404 C230 532,725 610,1260 608'/%3E%3Cpath d='M-60 395 C230 545,725 620,1260 590'/%3E%3Cpath d='M-60 386 C230 558,725 630,1260 572'/%3E%3Cpath d='M-60 377 C230 571,725 640,1260 554'/%3E%3Cpath d='M-60 368 C230 584,725 650,1260 536'/%3E%3Cpath d='M-60 359 C230 597,725 660,1260 518'/%3E%3Cpath d='M-60 350 C230 610,725 670,1260 500'/%3E%3Cpath d='M-60 341 C230 623,725 680,1260 482'/%3E%3Cpath d='M-60 332 C230 636,725 690,1260 464'/%3E%3Cpath d='M-60 323 C230 649,725 700,1260 446'/%3E%3Cpath d='M-60 314 C230 662,725 710,1260 428'/%3E%3Cpath d='M-60 305 C230 675,725 720,1260 410'/%3E%3Cpath d='M-60 296 C230 688,725 730,1260 392'/%3E%3C/g%3E%3C/svg%3E") center / cover no-repeat;
-  animation: chat-streams 48s ease-in-out infinite alternate;
+  background:
+    radial-gradient(ellipse 32% 30% at 57% 49%, rgb(80 110 247 / 25%), transparent 100%),
+    radial-gradient(ellipse 30% 28% at 44% 57%, rgb(139 107 246 / 17%), transparent 100%);
+  animation: chat-aurora 19s ease-in-out infinite alternate;
+  opacity: .54;
+  transition: opacity .5s ease;
 }
+.asst.chat-page:has(.chat-workspace.is-empty)::before { opacity: 1; }
 
-@keyframes chat-streams {
-  from {
-    transform: translate3d(-2%, 1.5%, 0);
-  }
-
-  to {
-    transform: translate3d(2%, -2%, 0);
-  }
+@keyframes chat-aurora {
+  from { transform: translate3d(-7%, 3%, 0) scale(.95); }
+  to { transform: translate3d(7%, -4%, 0) scale(1.12); }
 }
 
 .asst.chat-page .chat-workspace {
@@ -141,12 +141,9 @@
   border-color: rgb(85 70 245 / 45%);
 }
 
-/* Пустой чат: крупный логотип и заголовок с фирменным градиентом. */
+/* Пустой чат: заголовок в фирменном синем. */
 .asst.chat-page .asst-empty h1 {
-  background: linear-gradient(120deg, #233883 10%, #5546f5 90%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: var(--cg-text);
 }
 
 /* Поле ввода: стеклянная «таблетка», при фокусе индиго-подсветка. */

@@ -1,6 +1,7 @@
 import { useContext, useEffect, useRef, useState } from 'react';
 
 import { postChat, type ChatResponse } from './api';
+import ThinkingStatus from './ThinkingStatus';
 import { AppCtx } from './context';
 import { useT } from './i18n';
 import { Icon } from './icons';
@@ -145,10 +146,7 @@ export function InlineChat({ chat }: { chat: ReturnType<typeof useInlineChat> })
         );
       })}
       {busy && (
-        <div className='msg msg-bot msg-thinking' role='status'>
-          <span className='thinking-pulse' aria-hidden='true' />
-          {t('thinking')}
-        </div>
+        <ThinkingStatus />
       )}
       <div ref={endRef} />
     </div>

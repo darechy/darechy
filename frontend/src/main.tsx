@@ -27,6 +27,7 @@ import "./veda-chat.css";
 import "./surface-texture.css";
 import "./field-focus.css";
 import "./chat-site.css";
+import "./chat-composer.css";
 import "./site-fixes.css";
 import "./anchor-scroll";
 

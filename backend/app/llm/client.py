@@ -5,11 +5,13 @@
 Подменяется фейком в тестах.
 """
 
+import json
 import math
 
 import httpx
 
 from app.core.config import Settings
+from app.llm.streaming import current_stream
 
 
 class LlmClient:
@@ -67,6 +69,9 @@ class LlmClient:
         self, system_prompt: str, user_prompt: str, max_tokens: int | None = None
     ) -> str | None:
         """Генерация. `max_tokens` — свой потолок длины (роутеру хватает ~20)."""
+        if current_stream.get() is not None:
+            return self.stream_chat(system_prompt, user_prompt, max_tokens=max_tokens)
+
         try:
             resp = httpx.post(
                 f"{self.base_url}/api/chat",
@@ -103,6 +108,76 @@ class LlmClient:
         except (httpx.HTTPError, KeyError, TypeError, ValueError):
             return None
         return content.strip() if isinstance(content, str) and content.strip() else None
+
+    def stream_chat(
+        self, system_prompt: str, user_prompt: str, max_tokens: int | None = None,
+        *, on_text=None, allow_partial: bool = False,
+    ) -> str | None:
+        run = current_stream.get()
+        answer = ""
+        done = False
+        try:
+            if run:
+                run.check()
+            with httpx.stream(
+                "POST", f"{self.base_url}/api/chat",
+                json={
+                    "model": self.chat_model,
+                    "messages": [
+                        {"role": "system", "content": system_prompt},
+                        {"role": "user", "content": user_prompt},
+                    ],
+                    "stream": True,
+                    "think": False,
+                    "keep_alive": self.chat_keep_alive,
+                    "options": {"temperature": 0.1, "num_predict": max_tokens or self.max_new_tokens},
+                },
+                timeout=120.0,
+            ) as response:
+                response.raise_for_status()
+                inside_thinking = False
+                pending = ""
+                for line in response.iter_lines():
+                    if run:
+                        run.check()
+                    if not line:
+                        continue
+                    event = json.loads(line)
+                    if event.get("error"):
+                        return None
+                    token = event.get("message", {}).get("content", "")
+                    if isinstance(token, str):
+                        pending += token
+                        while pending:
+                            marker = "</think>" if inside_thinking else "<think>"
+                            if marker in pending:
+                                lead, pending = pending.split(marker, 1)
+                                if not inside_thinking:
+                                    answer += lead
+                                    if on_text and lead:
+                                        on_text(lead)
+                                inside_thinking = not inside_thinking
+                                continue
+                            # Keep a split opening/closing tag for the next NDJSON event.
+                            keep = next((n for n in range(len(marker) - 1, 0, -1) if pending.endswith(marker[:n])), 0)
+                            text, pending = (pending[:-keep], pending[-keep:]) if keep else (pending, "")
+                            if not inside_thinking and text:
+                                answer += text
+                                if on_text:
+                                    on_text(text)
+                            break
+                    if event.get("done"):
+                        done = True
+                        if event.get("done_reason") == "length" and not allow_partial:
+                            return None
+                        if not inside_thinking and pending:
+                            answer += pending
+                            if on_text:
+                                on_text(pending)
+                        break
+        except (httpx.HTTPError, ValueError, TypeError, AttributeError):
+            return None
+        return (answer.strip() or None) if done else None
 
     # --- доступность --------------------------------------------------------
 

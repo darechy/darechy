@@ -2,6 +2,7 @@ import { useContext, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 
 import { postChat, type ChatResponse, type Service } from './api';
+import ThinkingStatus from './ThinkingStatus';
 import { AppCtx } from './context';
 import { EXAMPLES, SITUATIONS, useT, type Lang } from './i18n';
 import { BrandMark, Icon } from './icons';
@@ -134,10 +135,7 @@ function KioskHome() {
               );
             })}
             {busy && (
-              <div className='msg msg-bot msg-thinking' role='status'>
-          <span className='thinking-pulse' aria-hidden='true' />
-                {t('thinking')}
-              </div>
+              <ThinkingStatus />
             )}
             <div ref={endRef} />
           </div>

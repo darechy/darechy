@@ -21,8 +21,8 @@ def _fake_store():
 class RecordingLlm(FakeLlm):
     """LLM-двойка, которая всегда отвечает с маркером чанка."""
 
-    def chat(self, system_prompt: str, user_prompt: str) -> str | None:
-        super().chat(system_prompt, user_prompt)
+    def chat(self, system_prompt: str, user_prompt: str, *, max_tokens: int | None = None) -> str | None:
+        super().chat(system_prompt, user_prompt, max_tokens=max_tokens)
         return "Отвечаю по акту [act1_c02]."
 
 
@@ -39,7 +39,7 @@ def test_followup_question_extends_query():
     orchestrator.answer(ChatRequest(message="а какие документы нужны", session_id=session))
 
     # Второй запрос к поиску должен содержать и первую тему, и уточнение.
-    user_prompt = llm.chat_calls[-1][1]
+    user_prompt = [prompt for system, prompt in llm.chat_calls if "Сформулируй короткий" not in system][-1]
     assert "Предыдущий диалог" in user_prompt
     assert "пособие при рождении" in user_prompt or "а какие документы нужны" in user_prompt
 
@@ -57,7 +57,7 @@ def test_history_passed_to_llm_prompt():
     # Уточнение должно само находиться в корпусе, иначе порог релевантности
     # отсечёт его и до LLM дело не дойдёт (это отдельный тест ниже).
     orchestrator.answer(ChatRequest(message="а пособие при рождении ребёнка", session_id=session))
-    assert "Пользователь: какое пособие при рождении ребёнка" in llm.chat_calls[1][1]
+    assert "Пользователь: какое пособие при рождении ребёнка" in [prompt for system, prompt in llm.chat_calls if "Сформулируй короткий" not in system][1]
 
 
 def test_history_isolated_by_session():
@@ -70,7 +70,7 @@ def test_history_isolated_by_session():
     orchestrator.answer(ChatRequest(message="какое пособие при рождении ребёнка", session_id="A"))
     orchestrator.answer(ChatRequest(message="пособие назначается при рождении", session_id="B"))
 
-    assert "Пользователь: какое пособие" not in llm.chat_calls[1][1]
+    assert "Пользователь: какое пособие" not in [prompt for system, prompt in llm.chat_calls if "Сформулируй короткий" not in system][1]
 
 
 def test_session_memory_bounds():
@@ -90,12 +90,7 @@ def test_session_memory_bounds():
     assert memory.history("t3") != []
 
 
-def test_off_topic_question_refuses_without_calling_llm():
-    """Порог релевантности — это guardrail: на вопрос вне корпуса LLM не зовём.
-
-    «какие документы нужны» лексически похоже на закон, но перечня документов
-    в нём нет. Если бы вопрос прошёл, модель начала бы выдумывать список.
-    """
+def test_off_topic_question_calls_llm_only_to_phrase_refusal():
     from app.chat.orchestrator import Orchestrator
     from app.models.schemas import ChatRequest
 
@@ -106,4 +101,5 @@ def test_off_topic_question_refuses_without_calling_llm():
     assert response.refusal is True
     assert response.citations == []
     assert response.source == "refusal"
-    assert llm.chat_calls == [], "на нерелевантный вопрос модель звать нельзя"
+    assert len(llm.chat_calls) == 1
+    assert "Не отвечай на исходный вопрос по существу" in llm.chat_calls[0][0]
