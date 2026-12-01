@@ -1,16 +1,16 @@
 /* Блок «Госуслуги рядом» на главной (Беларусь).
    Карта — Яндекс Карты (JS API 2.1), ключ VITE_YANDEX_MAPS_KEY в frontend/.env.local (см. frontend/.env.example).
-   Список учреждений — только OpenStreetMap, ключи и регистрация не нужны. Порядок:
-   1) наш бэкенд GET /api/nearby: он опрашивает несколько зеркал Overpass, кэширует ответ на сутки
-      и при сбое всех зеркал отдаёт прошлый удачный ответ;
-   2) если бэкенд не ответил, браузер сам опрашивает те же зеркала (со сдвигом и тайм-аутом, первое успешное побеждает).
+   Список учреждений приходит с нашего бэкенда GET /api/nearby: сначала 2ГИС (если на бэкенде задан TWOGIS_API_KEY),
+   иначе OpenStreetMap через зеркала Overpass. Бэкенд кэширует ответ на сутки и при сбое отдаёт прошлый удачный ответ.
+   Если бэкенд не ответил, браузер сам опрашивает зеркала Overpass (со сдвигом и тайм-аутом, первое успешное побеждает).
    Ожидание всегда конечное: если за отведённое время ничего не пришло, показывается ошибка.
    Поиск Яндекса по организациям не используется: на него не тратятся запросы и токены.
    Без ключа карты список всё равно работает, вместо карты показывается заглушка.
    Если пользователь находится вне Беларуси, показываем центр Минска.
    Логи: в консоли браузера (F12) строки с префиксом [NearbyMap].
    Фильтр строгий: объект попадает в список, только если его название подходит под категорию (жёсткие фразы, не корни)
-   или это amenity=townhall/register_office. Теги office=* сами по себе не делают объект госучреждением. */
+   или это amenity=townhall/register_office. Теги office=* сами по себе не делают объект госучреждением.
+   Показ: в выбранной категории до MAX_SHOWN_CAT ближайших мест; во вкладке «Все» до MAX_SHOWN, не больше PER_CAT_ALL на категорию. */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { Lang } from './i18n';
@@ -37,11 +37,13 @@ type Place = {
 };
 type Origin = { coords: Coords; real: boolean };
 type Status = 'idle' | 'locating' | 'searching' | 'ready' | 'error';
-type Loaded = { elements: any[]; stale: boolean; source: string };
+type Loaded = { elements: any[]; stale: boolean; source: string; provider: string };
 
 const KEY = import.meta.env.VITE_YANDEX_MAPS_KEY as string | undefined;
 const MINSK: Coords = [53.9006, 27.559];
 const MAX_SHOWN = 8;
+const MAX_SHOWN_CAT = 20;
+const PER_CAT_ALL = 2;
 const MAX_DIST = 15000;
 const OSM_RADIUS = 8000;
 const BACKEND_TIMEOUT_MS = 45000;
@@ -94,12 +96,14 @@ const T = {
     empty: 'Рядом ничего не нашлось. Попробуйте другой тип учреждения.',
     error: 'Не удалось получить список учреждений. Нажмите «Обновить местоположение», чтобы повторить.',
     osmNote: 'Список собран из открытых данных OpenStreetMap: часть учреждений могла не попасть в него.',
-    stale: 'Серверы OpenStreetMap сейчас недоступны, показан сохранённый ранее список.',
+    twogisNote: 'Список собран по данным 2ГИС: показаны действующие организации. Часть учреждений могла не попасть в него.',
+    stale: 'Источник данных сейчас недоступен, показан сохранённый ранее список.',
     nokey: 'Карта сейчас недоступна, но список учреждений ниже работает.',
     route: 'Маршрут',
     you: 'Вы здесь',
     mapLabel: 'Карта государственных учреждений',
     credit: 'Карта — Яндекс Карты, список учреждений — данные © участники OpenStreetMap. Часы работы и адрес лучше уточнить перед визитом.',
+    creditTwogis: 'Карта — Яндекс Карты, список учреждений — данные 2ГИС. Часы работы и адрес лучше уточнить перед визитом.',
   },
   be: {
     title: 'Дзяржаўныя ўстановы побач',
@@ -112,12 +116,14 @@ const T = {
     empty: 'Побач нічога не знайшлося. Паспрабуйце іншы тып установы.',
     error: 'Не ўдалося атрымаць спіс ўстаноў. Націсніце «Абнавіць месцазнаходжанне», каб паўтарыць.',
     osmNote: 'Спіс зобраны з адкрытых дадзеных OpenStreetMap: частка ўстаноў магла не трапіць у яго.',
-    stale: 'Серверы OpenStreetMap зараз недаступныя, паказаны захаваны раней спіс.',
+    twogisNote: 'Спіс зроблены па дадзеных 2ГІС: паказаны дзеючыя арганізацыі. Частка ўстаноў магла не трапіць у яго.',
+    stale: 'Крыніца даных зараз недаступная, паказаны захаваны раней спіс.',
     nokey: 'Карта зараз недаступная, але спіс ўстаноў ніжэй працуе.',
     route: 'Маршрут',
     you: 'Вы тут',
     mapLabel: 'Карта дзяржаўных ўстаноў',
     credit: 'Карта — Яндэкс Карты, спіс устаноў — даныя © удзельнікі OpenStreetMap. Гадзіны працы і адрас лепш удакладніць перад візітам.',
+    creditTwogis: 'Карта — Яндэкс Карты, спіс устаноў — даныя 2ГІС. Гадзіны працы і адрас лепш удакладніць перад візітам.',
   },
 } as const;
 
@@ -212,7 +218,13 @@ async function loadElements(c: Coords): Promise<Loaded> {
     const res = await fetch(`/api/nearby?lat=${c[0]}&lon=${c[1]}&radius=${OSM_RADIUS}`, { signal: controller.signal });
     if (res.ok) {
       const data = await res.json();
-      return { elements: data.elements ?? [], stale: Boolean(data.stale), source: `бэкенд (${data.source ?? '?'}${data.cached ? ', кэш' : ''})` };
+      const provider = data.source === '2gis' ? '2gis' : 'osm';
+      return {
+        elements: data.elements ?? [],
+        stale: Boolean(data.stale),
+        source: `бэкенд (${data.source ?? '?'}${data.cached ? ', кэш' : ''})`,
+        provider,
+      };
     }
     console.warn(`${LOG} /api/nearby: HTTP ${res.status}, пробуем зеркала из браузера`);
   } catch (e) {
@@ -221,7 +233,7 @@ async function loadElements(c: Coords): Promise<Loaded> {
     window.clearTimeout(timer);
   }
   const data = await overpass(buildQuery(c));
-  return { elements: data.elements, stale: false, source: 'браузер (Overpass)' };
+  return { elements: data.elements, stale: false, source: 'браузер (Overpass)', provider: 'osm' };
 }
 
 function parsePlaces(elements: any[], c: Coords): Place[] {
@@ -266,15 +278,25 @@ export default function NearbyMap({ lang }: { lang: Lang }) {
   const [denied, setDenied] = useState(false);
   const [status, setStatus] = useState<Status>('idle');
   const [stale, setStale] = useState(false);
+  const [provider, setProvider] = useState('osm');
   const [errorText, setErrorText] = useState('');
   const [all, setAll] = useState<Place[]>([]);
   const [cat, setCat] = useState('all');
   const [active, setActive] = useState<string | null>(null);
 
-  const shown = useMemo(
-    () => all.filter((p) => cat === 'all' || p.cats.includes(cat)).slice(0, MAX_SHOWN),
-    [all, cat],
-  );
+  // В выбранной категории показываем до MAX_SHOWN_CAT ближайших; во вкладке «Все» не больше PER_CAT_ALL на категорию.
+  const shown = useMemo(() => {
+    if (cat !== 'all') return all.filter((p) => p.cats.includes(cat)).slice(0, MAX_SHOWN_CAT);
+    const used = new Map<string, number>();
+    const out: Place[] = [];
+    for (const p of all) {
+      if (out.length >= MAX_SHOWN) break;
+      if (p.cats.some((id) => (used.get(id) ?? 0) >= PER_CAT_ALL)) continue;
+      p.cats.forEach((id) => used.set(id, (used.get(id) ?? 0) + 1));
+      out.push(p);
+    }
+    return out;
+  }, [all, cat]);
 
   const locate = useCallback(() => {
     setStarted(true);
@@ -319,7 +341,7 @@ export default function NearbyMap({ lang }: { lang: Lang }) {
     return () => io.disconnect();
   }, [locate]);
 
-  // Список учреждений: только OpenStreetMap (через наш бэкенд, запасной вариант — напрямую).
+  // Список учреждений: через наш бэкенд (2ГИС или OpenStreetMap), запасной вариант — Overpass напрямую.
   useEffect(() => {
     if (!origin) return;
     let cancelled = false;
@@ -335,11 +357,12 @@ export default function NearbyMap({ lang }: { lang: Lang }) {
         console.info(`${LOG} ИСТОЧНИК списка: ${loaded.source}; элементов ${loaded.elements.length}, после фильтра «госучреждения» ${list.length}`);
         setAll(list.filter((p) => p.dist <= MAX_DIST).sort((a, b) => a.dist - b.dist));
         setStale(loaded.stale);
+        setProvider(loaded.provider);
         setStatus('ready');
       })
       .catch((e) => {
         if (cancelled) return;
-        console.error(`${LOG} ошибка: OpenStreetMap не дал список`, e);
+        console.error(`${LOG} ошибка: источники не дали список`, e);
         setErrorText(e instanceof Error ? e.message : String(e));
         setStatus('error');
       });
@@ -348,7 +371,7 @@ export default function NearbyMap({ lang }: { lang: Lang }) {
     };
   }, [origin]);
 
-  // Виджет карты: Яндекс Карты. Метки ставим по списку из OpenStreetMap.
+  // Виджет карты: Яндекс Карты. Метки ставим по показанному списку.
   useEffect(() => {
     if (!KEY || !started) return;
     let cancelled = false;
@@ -418,7 +441,7 @@ export default function NearbyMap({ lang }: { lang: Lang }) {
       id='nearby'
       ref={sectionRef}
       aria-labelledby='nearby-title'
-      data-source={status === 'ready' ? 'osm' : undefined}
+      data-source={status === 'ready' ? provider : undefined}
     >
       <div className='sec-head'>
         <h2 id='nearby-title'>{t.title}</h2>
@@ -446,7 +469,7 @@ export default function NearbyMap({ lang }: { lang: Lang }) {
             {denied && status !== 'locating' && <p className='nearby-note'>{t.denied}</p>}
             {status === 'locating' && <p className='nearby-note'>{t.locating}</p>}
             {status === 'searching' && <p className='nearby-note'>{t.searching}</p>}
-            {status === 'ready' && <p className='nearby-note'>{t.osmNote}</p>}
+            {status === 'ready' && <p className='nearby-note'>{provider === '2gis' ? t.twogisNote : t.osmNote}</p>}
             {status === 'ready' && stale && <p className='nearby-note'>{t.stale}</p>}
             {status === 'error' && (
               <p className='nearby-note is-error'>
@@ -496,7 +519,7 @@ export default function NearbyMap({ lang }: { lang: Lang }) {
           </ul>
         </div>
       </div>
-      <p className='nearby-credit muted'>{t.credit}</p>
+      <p className='nearby-credit muted'>{provider === '2gis' ? t.creditTwogis : t.credit}</p>
     </section>
   );
 }
