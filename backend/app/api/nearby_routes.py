@@ -76,6 +76,7 @@ CATEGORY_NAME = {
     "social": re.compile(r"социальн\S*\s+защит|сацыяльн\S*\s+абарон|занятост|занятасц|фсзн", re.I),
 }
 TWOGIS_URL = "https://catalog.api.2gis.com/3.0/items"
+TWOGIS_PAGE_SIZE = 10  # демо-ключ 2ГИС принимает page_size только от 1 до 10
 TWOGIS_TIMEOUT = 10.0  # секунд на один запрос к 2ГИС
 TWOGIS_DEADLINE = 15.0  # секунд на все запросы к 2ГИС вместе
 TWOGIS_PARALLEL = 6
@@ -209,7 +210,7 @@ async def _ask_2gis(
         "radius": min(radius, 50000),
         "type": "branch",
         "sort": "distance",
-        "page_size": 20,
+        "page_size": TWOGIS_PAGE_SIZE,
         "fields": "items.point,items.schedule",
         "locale": "ru_BY",
     }
