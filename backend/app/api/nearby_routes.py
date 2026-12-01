@@ -1,8 +1,11 @@
 """Госучреждения рядом: данные OpenStreetMap через зеркала Overpass с кэшем.
 
 Браузер не ходит в Overpass напрямую: публичные серверы часто отвечают 502/504 (особенно overpass-api.de).
-Здесь запрос уходит по очереди на несколько зеркал, результат кэшируется на сутки по сетке координат (~2 км),
-а если все зеркала недоступны, отдаётся прошлый удачный ответ (до 14 дней) с признаком stale.
+Здесь зеркала опрашиваются со сдвигом по времени: первое сразу, остальные через STAGGER секунд каждое.
+Побеждает первое успешное, остальные запросы отменяются. Если все зеркала ответили ошибкой, делается ещё один
+круг. Один запрос зеркалу ограничен MIRROR_TIMEOUT секундами, поэтому ожидание всегда конечно.
+Результат кэшируется на сутки по сетке координат (~2 км), а если зеркала недоступны, отдаётся прошлый
+удачный ответ (до 14 дней) с признаком stale.
 
 Список зеркал можно переопределить переменной окружения OVERPASS_URLS (адреса через запятую).
 Кэш живёт в памяти процесса и сбрасывается при перезапуске API.
@@ -23,12 +26,12 @@ logger = logging.getLogger(__name__)
 
 nearby_router = APIRouter(prefix="/api")
 
-# Порядок важен: главный overpass-api.de часто перегружен, поэтому он последний.
+# Порядок важен: чем раньше зеркало, тем раньше оно получает запрос.
 DEFAULT_MIRRORS = (
     "https://ovp.dresel.systems/api/interpreter",
+    "https://overpass-api.de/api/interpreter",
     "https://overpass.private.coffee/api/interpreter",
     "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
-    "https://overpass-api.de/api/interpreter",
 )
 
 OSM_NAME = (
@@ -42,12 +45,20 @@ STALE_SECONDS = 14 * 24 * 3600
 GRID = 0.02  # шаг сетки кэша в градусах, ~2 км
 EXTRA_RADIUS = 1500  # запас, чтобы округление точки не теряло объекты
 MAX_CACHE = 300
+MIRROR_TIMEOUT = 12.0  # секунд на один запрос к зеркалу
+STAGGER = 1.0  # пауза перед запросом к каждому следующему зеркалу
+ROUNDS = 2  # сколько кругов по зеркалам, если все ответили ошибкой
+ROUND_PAUSE = 1.5
 # Прямоугольник Беларуси с запасом: юг, север, запад, восток.
 BELARUS = (51.0, 56.5, 23.0, 33.0)
 
 CacheKey = tuple[float, float, int]
 _cache: dict[CacheKey, tuple[float, list[dict[str, Any]], str]] = {}
 _locks: dict[CacheKey, asyncio.Lock] = {}
+
+
+class _MirrorError(Exception):
+    pass
 
 
 def _now() -> float:
@@ -63,7 +74,7 @@ def mirrors() -> list[str]:
 def build_query(lat: float, lon: float, radius: int) -> str:
     around = f"(around:{radius},{lat},{lon})"
     return (
-        "[out:json][timeout:20];("
+        "[out:json][timeout:12];("
         f'nwr["name"~"{OSM_NAME}",i]{around};'
         f'nwr["name:ru"~"{OSM_NAME}",i]{around};'
         f'nwr["amenity"~"^(townhall|register_office)$"]{around};'
@@ -71,30 +82,51 @@ def build_query(lat: float, lon: float, radius: int) -> str:
     )
 
 
+async def _ask(
+    client: httpx.AsyncClient, url: str, query: str, delay: float
+) -> tuple[list[dict[str, Any]], str]:
+    host = urlparse(url).netloc or url
+    if delay:
+        await asyncio.sleep(delay)
+    try:
+        response = await client.post(url, data={"data": query})
+        body = response.json() if response.status_code == 200 else None
+    except (httpx.HTTPError, ValueError) as exc:
+        raise _MirrorError(f"{host}: {type(exc).__name__}") from exc
+    if body is None:
+        raise _MirrorError(f"{host}: HTTP {response.status_code}")
+    elements = body.get("elements") if isinstance(body, dict) else None
+    remark = str(body.get("remark", "")) if isinstance(body, dict) else ""
+    if remark.startswith("runtime error") or not isinstance(elements, list):
+        raise _MirrorError(f"{host}: ошибка запроса")
+    return elements, host
+
+
 async def query_mirrors(query: str, urls: list[str]) -> tuple[list[dict[str, Any]], str]:
-    """Пробует зеркала по очереди; возвращает элементы и хост того, что ответило."""
+    """Опрашивает зеркала со сдвигом; возвращает элементы и хост первого успешного."""
     errors: list[str] = []
-    timeout = httpx.Timeout(25.0, connect=6.0)
+    timeout = httpx.Timeout(MIRROR_TIMEOUT, connect=5.0)
     async with httpx.AsyncClient(
         timeout=timeout, headers={"User-Agent": USER_AGENT}, follow_redirects=True
     ) as client:
-        for url in urls:
-            host = urlparse(url).netloc or url
+        for attempt in range(ROUNDS):
+            if attempt:
+                await asyncio.sleep(ROUND_PAUSE)
+            tasks = [
+                asyncio.ensure_future(_ask(client, url, query, index * STAGGER))
+                for index, url in enumerate(urls)
+            ]
             try:
-                response = await client.post(url, data={"data": query})
-                if response.status_code != 200:
-                    errors.append(f"{host}: HTTP {response.status_code}")
-                    continue
-                body = response.json()
-                remark = str(body.get("remark", ""))
-                elements = body.get("elements")
-                if remark.startswith("runtime error") or not isinstance(elements, list):
-                    errors.append(f"{host}: ошибка запроса")
-                    continue
-                return elements, host
-            except (httpx.HTTPError, ValueError) as exc:
-                errors.append(f"{host}: {type(exc).__name__}")
-            logger.warning("Overpass %s: %s", host, errors[-1])
+                for future in asyncio.as_completed(tasks):
+                    try:
+                        return await future
+                    except _MirrorError as exc:
+                        errors.append(str(exc))
+                        logger.warning("Overpass %s", exc)
+            finally:
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
     raise RuntimeError("; ".join(errors) or "нет зеркал")
 
 

@@ -1,4 +1,4 @@
-"""Тесты «Госуслуги рядом»: кэш, запасные зеркала, границы Беларуси. Сеть не используется."""
+"""Тесты «Госуслуги рядом»: кэш, параллельные зеркала, границы Беларуси. Сеть не используется."""
 import asyncio
 
 import httpx
@@ -11,7 +11,9 @@ ELEMENTS = [{"type": "node", "id": 1, "lat": 53.9, "lon": 27.5, "tags": {"name":
 
 
 @pytest.fixture(autouse=True)
-def clean_cache():
+def clean_cache(monkeypatch):
+    monkeypatch.setattr(nearby_routes, "STAGGER", 0.0)
+    monkeypatch.setattr(nearby_routes, "ROUND_PAUSE", 0.0)
     nearby_routes._cache.clear()
     nearby_routes._locks.clear()
     yield
@@ -21,6 +23,15 @@ def clean_cache():
 
 def call(lat=53.9, lon=27.56):
     return asyncio.run(nearby_routes.nearby(lat=lat, lon=lon, radius=10000))
+
+
+def mock_client(monkeypatch, handler):
+    real = httpx.AsyncClient
+
+    def make(*args, **kwargs):
+        return real(*args, transport=httpx.MockTransport(handler), **kwargs)
+
+    monkeypatch.setattr(nearby_routes.httpx, "AsyncClient", make)
 
 
 def test_second_call_comes_from_cache(monkeypatch):
@@ -71,33 +82,41 @@ def test_outside_belarus_is_rejected():
     assert info.value.status_code == 422
 
 
-def test_next_mirror_is_used_after_error(monkeypatch):
+def test_working_mirror_wins_over_broken_ones(monkeypatch):
     def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.host == "bad.test":
+        if request.url.host == "good.test":
+            return httpx.Response(200, json={"elements": ELEMENTS})
+        return httpx.Response(502)
+
+    mock_client(monkeypatch, handler)
+    elements, source = asyncio.run(
+        nearby_routes.query_mirrors(
+            "q", ["https://bad.test/api", "https://worse.test/api", "https://good.test/api"]
+        )
+    )
+    assert source == "good.test" and elements == ELEMENTS
+
+
+def test_second_round_recovers_after_first_fails(monkeypatch):
+    attempts = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        attempts.append(request.url.host)
+        if len(attempts) == 1:
             return httpx.Response(502)
         return httpx.Response(200, json={"elements": ELEMENTS})
 
-    real = httpx.AsyncClient
-
-    def make(*args, **kwargs):
-        return real(*args, transport=httpx.MockTransport(handler), **kwargs)
-
-    monkeypatch.setattr(nearby_routes.httpx, "AsyncClient", make)
-    elements, source = asyncio.run(
-        nearby_routes.query_mirrors("q", ["https://bad.test/api", "https://good.test/api"])
-    )
-    assert source == "good.test" and elements == ELEMENTS
+    mock_client(monkeypatch, handler)
+    elements, source = asyncio.run(nearby_routes.query_mirrors("q", ["https://one.test/api"]))
+    assert source == "one.test" and elements == ELEMENTS
+    assert len(attempts) == 2
 
 
 def test_all_mirrors_down_raises(monkeypatch):
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(502)
 
-    real = httpx.AsyncClient
-
-    def make(*args, **kwargs):
-        return real(*args, transport=httpx.MockTransport(handler), **kwargs)
-
-    monkeypatch.setattr(nearby_routes.httpx, "AsyncClient", make)
-    with pytest.raises(RuntimeError):
+    mock_client(monkeypatch, handler)
+    with pytest.raises(RuntimeError) as info:
         asyncio.run(nearby_routes.query_mirrors("q", ["https://a.test/api", "https://b.test/api"]))
+    assert "a.test" in str(info.value) and "b.test" in str(info.value)

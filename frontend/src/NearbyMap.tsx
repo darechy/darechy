@@ -3,7 +3,8 @@
    Список учреждений — только OpenStreetMap, ключи и регистрация не нужны. Порядок:
    1) наш бэкенд GET /api/nearby: он опрашивает несколько зеркал Overpass, кэширует ответ на сутки
       и при сбое всех зеркал отдаёт прошлый удачный ответ;
-   2) если бэкенд не ответил, браузер сам ходит по тому же списку зеркал.
+   2) если бэкенд не ответил, браузер сам опрашивает те же зеркала (со сдвигом и тайм-аутом, первое успешное побеждает).
+   Ожидание всегда конечное: если за отведённое время ничего не пришло, показывается ошибка.
    Поиск Яндекса по организациям не используется: на него не тратятся запросы и токены.
    Без ключа карты список всё равно работает, вместо карты показывается заглушка.
    Если пользователь находится вне Беларуси, показываем центр Минска.
@@ -42,13 +43,15 @@ const MINSK: Coords = [53.9006, 27.559];
 const MAX_SHOWN = 8;
 const MAX_DIST = 25000;
 const OSM_RADIUS = 10000;
-const BACKEND_TIMEOUT_MS = 60000;
+const BACKEND_TIMEOUT_MS = 45000;
+const DIRECT_TIMEOUT_MS = 12000;
+const DIRECT_STAGGER_MS = 1000;
 const LOG = '[NearbyMap]';
 const OVERPASS = [
   'https://ovp.dresel.systems/api/interpreter',
+  'https://overpass-api.de/api/interpreter',
   'https://overpass.private.coffee/api/interpreter',
   'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
-  'https://overpass-api.de/api/interpreter',
 ];
 
 const inBelarus = (lat: number, lon: number) => lat >= 51 && lat <= 56.5 && lon >= 23 && lon <= 33;
@@ -79,7 +82,7 @@ const T = {
     searching: 'Ищем учреждения рядом…',
     denied: 'Геолокация недоступна или вы вне Беларуси, показываем окрестности центра Минска.',
     empty: 'Рядом ничего не нашлось. Попробуйте другой тип учреждения.',
-    error: 'Не удалось получить список учреждений. Попробуйте позже.',
+    error: 'Не удалось получить список учреждений. Нажмите «Обновить местоположение», чтобы повторить.',
     osmNote: 'Список собран из открытых данных OpenStreetMap: часть учреждений могла не попасть в него.',
     stale: 'Серверы OpenStreetMap сейчас недоступны, показан сохранённый ранее список.',
     nokey: 'Карта сейчас недоступна, но список учреждений ниже работает.',
@@ -97,14 +100,14 @@ const T = {
     searching: 'Шукаем ўстановы побач…',
     denied: 'Геалакацыя недаступная або вы ўсе Беларусі, паказваем наваколле цэнтра Мінска.',
     empty: 'Побач нічога не знайшлося. Паспрабуйце іншы тып установы.',
-    error: 'Не ўдалося атрымаць спіс ўстаноў. Паспрабуйце пазней.',
+    error: 'Не ўдалося атрымаць спіс ўстаноў. Націсніце «Абнавіць месцазнаходжанне», каб паўтарыць.',
     osmNote: 'Спіс зобраны з адкрытых дадзеных OpenStreetMap: частка ўстаноў магла не трапіць у яго.',
     stale: 'Серверы OpenStreetMap зараз недаступныя, паказаны захаваны раней спіс.',
-    nokey: 'Карта зараз недаступная, але спіс ўстаноў ніжэй працуе.',
+    nokey: 'Карта зараз недаступная, але спіс устаноў ніжэй працуе.',
     route: 'Маршрут',
     you: 'Вы тут',
     mapLabel: 'Карта дзяржаўных ўстаноў',
-    credit: 'Карта — Яндэкс Карты, спіс ўстаноў — даныя © удзельнікі OpenStreetMap. Гадзіны працы і адрас лепш удакладніць перад візітам.',
+    credit: 'Карта — Яндэкс Карты, спіс устаноў — даныя © удзельнікі OpenStreetMap. Гадзіны працы і адрас лепш удакладніць перад візітам.',
   },
 } as const;
 
@@ -142,7 +145,7 @@ function distance(a: Coords, b: Coords): number {
 function buildQuery(c: Coords): string {
   const around = `(around:${OSM_RADIUS},${c[0]},${c[1]})`;
   return (
-    `[out:json][timeout:25];(` +
+    `[out:json][timeout:12];(` +
     `nwr["name"~"${OSM_NAME}",i]${around};` +
     `nwr["name:ru"~"${OSM_NAME}",i]${around};` +
     `nwr["amenity"~"^(townhall|register_office)$"]${around};` +
@@ -150,20 +153,43 @@ function buildQuery(c: Coords): string {
   );
 }
 
-// Запасной путь: браузер сам опрашивает зеркала по очереди.
-async function overpass(query: string): Promise<{ elements?: any[] }> {
-  let lastError = '';
-  for (const url of OVERPASS) {
+// Первый успешный результат побеждает; если упали все, отклоняем с описанием ошибок.
+function firstOk<T>(tasks: Promise<T>[], errors: string[]): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let left = tasks.length;
+    tasks.forEach((task) =>
+      task.then(resolve, () => {
+        left -= 1;
+        if (left === 0) reject(new Error(errors.join('; ') || 'Overpass'));
+      }),
+    );
+  });
+}
+
+// Запасной путь: браузер сам опрашивает зеркала со сдвигом, у каждого запроса есть тайм-аут.
+function overpass(query: string): Promise<{ elements: any[] }> {
+  const errors: string[] = [];
+  const tasks = OVERPASS.map(async (url, index) => {
+    const host = new URL(url).host;
+    if (index) await new Promise((r) => window.setTimeout(r, index * DIRECT_STAGGER_MS));
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), DIRECT_TIMEOUT_MS);
     try {
-      const res = await fetch(url, { method: 'POST', body: new URLSearchParams({ data: query }) });
-      if (res.ok) return await res.json();
-      lastError = `Overpass HTTP ${res.status}`;
+      const res = await fetch(url, { method: 'POST', body: new URLSearchParams({ data: query }), signal: controller.signal });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      if (!Array.isArray(data?.elements)) throw new Error('пустой ответ');
+      return { elements: data.elements as any[] };
     } catch (e) {
-      lastError = e instanceof Error ? e.message : String(e);
+      const message = `${host}: ${e instanceof Error ? e.message : String(e)}`;
+      errors.push(message);
+      console.warn(`${LOG} ${message}`);
+      throw e;
+    } finally {
+      window.clearTimeout(timer);
     }
-    console.warn(`${LOG} ${url}: ${lastError}`);
-  }
-  throw new Error(lastError || 'Overpass');
+  });
+  return firstOk(tasks, errors);
 }
 
 async function loadElements(c: Coords): Promise<Loaded> {
@@ -182,7 +208,7 @@ async function loadElements(c: Coords): Promise<Loaded> {
     window.clearTimeout(timer);
   }
   const data = await overpass(buildQuery(c));
-  return { elements: data.elements ?? [], stale: false, source: 'браузер (Overpass)' };
+  return { elements: data.elements, stale: false, source: 'браузер (Overpass)' };
 }
 
 function parsePlaces(elements: any[], c: Coords): Place[] {
