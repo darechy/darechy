@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.news import news_router
 from app.api.admin_routes import admin_router
 from app.api.integration_routes import integration_router
+from app.api.nearby_routes import nearby_router
 from app.api.plan_routes import plans_router
 from app.api.routes import api_router
 from app.chat.orchestrator import Orchestrator
@@ -126,6 +127,8 @@ app.include_router(integration_router)
 # Включается только если задан ADMIN_TOKEN.
 app.include_router(admin_router, prefix="/api")
 app.include_router(news_router)
+# Госучреждения рядом: зеркала Overpass с кэшем.
+app.include_router(nearby_router)
 
 
 @app.get("/health")

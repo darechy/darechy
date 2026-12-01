@@ -1,0 +1,143 @@
+"""Госучреждения рядом: данные OpenStreetMap через зеркала Overpass с кэшем.
+
+Браузер не ходит в Overpass напрямую: публичные серверы часто отвечают 502/504 (особенно overpass-api.de).
+Здесь запрос уходит по очереди на несколько зеркал, результат кэшируется на сутки по сетке координат (~2 км),
+а если все зеркала недоступны, отдаётся прошлый удачный ответ (до 14 дней) с признаком stale.
+
+Список зеркал можно переопределить переменной окружения OVERPASS_URLS (адреса через запятую).
+Кэш живёт в памяти процесса и сбрасывается при перезапуске API.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import time
+from typing import Any
+from urllib.parse import urlparse
+
+import httpx
+from fastapi import APIRouter, HTTPException, Query
+
+logger = logging.getLogger(__name__)
+
+nearby_router = APIRouter(prefix="/api")
+
+# Порядок важен: главный overpass-api.de часто перегружен, поэтому он последний.
+DEFAULT_MIRRORS = (
+    "https://ovp.dresel.systems/api/interpreter",
+    "https://overpass.private.coffee/api/interpreter",
+    "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+    "https://overpass-api.de/api/interpreter",
+)
+
+OSM_NAME = (
+    "ЖЭС|ЖРЭО|ЖРЭУ|жилищно|жыллёв|паспортн|пашпартн|военн|ваенн|комиссариат|камісарыят|военкомат|исполком|"
+    "исполнительн|выканкам|выканаўч|ЗАГС|налогов|падатков|социальн|сацыяльн|занятост|занятасц"
+)
+
+USER_AGENT = "DaRechy/0.2 (portal of public services of Belarus; educational project)"
+FRESH_SECONDS = 24 * 3600
+STALE_SECONDS = 14 * 24 * 3600
+GRID = 0.02  # шаг сетки кэша в градусах, ~2 км
+EXTRA_RADIUS = 1500  # запас, чтобы округление точки не теряло объекты
+MAX_CACHE = 300
+# Прямоугольник Беларуси с запасом: юг, север, запад, восток.
+BELARUS = (51.0, 56.5, 23.0, 33.0)
+
+CacheKey = tuple[float, float, int]
+_cache: dict[CacheKey, tuple[float, list[dict[str, Any]], str]] = {}
+_locks: dict[CacheKey, asyncio.Lock] = {}
+
+
+def _now() -> float:
+    return time.time()
+
+
+def mirrors() -> list[str]:
+    raw = os.getenv("OVERPASS_URLS", "")
+    urls = [item.strip() for item in raw.split(",") if item.strip()]
+    return urls or list(DEFAULT_MIRRORS)
+
+
+def build_query(lat: float, lon: float, radius: int) -> str:
+    around = f"(around:{radius},{lat},{lon})"
+    return (
+        "[out:json][timeout:20];("
+        f'nwr["name"~"{OSM_NAME}",i]{around};'
+        f'nwr["name:ru"~"{OSM_NAME}",i]{around};'
+        f'nwr["amenity"~"^(townhall|register_office)$"]{around};'
+        ");out tags center 250;"
+    )
+
+
+async def query_mirrors(query: str, urls: list[str]) -> tuple[list[dict[str, Any]], str]:
+    """Пробует зеркала по очереди; возвращает элементы и хост того, что ответило."""
+    errors: list[str] = []
+    timeout = httpx.Timeout(25.0, connect=6.0)
+    async with httpx.AsyncClient(
+        timeout=timeout, headers={"User-Agent": USER_AGENT}, follow_redirects=True
+    ) as client:
+        for url in urls:
+            host = urlparse(url).netloc or url
+            try:
+                response = await client.post(url, data={"data": query})
+                if response.status_code != 200:
+                    errors.append(f"{host}: HTTP {response.status_code}")
+                    continue
+                body = response.json()
+                remark = str(body.get("remark", ""))
+                elements = body.get("elements")
+                if remark.startswith("runtime error") or not isinstance(elements, list):
+                    errors.append(f"{host}: ошибка запроса")
+                    continue
+                return elements, host
+            except (httpx.HTTPError, ValueError) as exc:
+                errors.append(f"{host}: {type(exc).__name__}")
+            logger.warning("Overpass %s: %s", host, errors[-1])
+    raise RuntimeError("; ".join(errors) or "нет зеркал")
+
+
+def _remember(key: CacheKey, elements: list[dict[str, Any]], source: str) -> None:
+    if len(_cache) >= MAX_CACHE:
+        oldest = min(_cache, key=lambda item: _cache[item][0])
+        _cache.pop(oldest, None)
+        _locks.pop(oldest, None)
+    _cache[key] = (_now(), elements, source)
+
+
+@nearby_router.get("/nearby")
+async def nearby(
+    lat: float = Query(...),
+    lon: float = Query(...),
+    radius: int = Query(10000, ge=1000, le=25000),
+) -> dict[str, Any]:
+    south, north, west, east = BELARUS
+    if not (south <= lat <= north and west <= lon <= east):
+        raise HTTPException(422, "Поиск работает только по Беларуси")
+
+    clat = round(round(lat / GRID) * GRID, 4)
+    clon = round(round(lon / GRID) * GRID, 4)
+    key: CacheKey = (clat, clon, radius)
+
+    hit = _cache.get(key)
+    if hit and _now() - hit[0] < FRESH_SECONDS:
+        return {"elements": hit[1], "source": hit[2], "cached": True, "stale": False}
+
+    lock = _locks.setdefault(key, asyncio.Lock())
+    async with lock:
+        hit = _cache.get(key)
+        if hit and _now() - hit[0] < FRESH_SECONDS:
+            return {"elements": hit[1], "source": hit[2], "cached": True, "stale": False}
+        try:
+            elements, source = await query_mirrors(
+                build_query(clat, clon, radius + EXTRA_RADIUS), mirrors()
+            )
+        except RuntimeError as exc:
+            if hit and _now() - hit[0] < STALE_SECONDS:
+                logger.warning("Overpass недоступен (%s), отдаём устаревший кэш", exc)
+                return {"elements": hit[1], "source": hit[2], "cached": True, "stale": True}
+            raise HTTPException(502, f"Серверы OpenStreetMap недоступны: {exc}") from exc
+        _remember(key, elements, source)
+        logger.info("Overpass: %s, объектов %d, точка %s,%s", source, len(elements), clat, clon)
+        return {"elements": elements, "source": source, "cached": False, "stale": False}

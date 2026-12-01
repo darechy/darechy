@@ -1,8 +1,12 @@
-/* Блок «Госуслуги рядом» на главной.
+/* Блок «Госуслуги рядом» на главной (Беларусь).
    Карта — Яндекс Карты (JS API 2.1), ключ VITE_YANDEX_MAPS_KEY в frontend/.env.local (см. frontend/.env.example).
-   Список учреждений — ТОЛЬКО OpenStreetMap (Overpass API), ключи и регистрация не нужны.
+   Список учреждений — только OpenStreetMap, ключи и регистрация не нужны. Порядок:
+   1) наш бэкенд GET /api/nearby: он опрашивает несколько зеркал Overpass, кэширует ответ на сутки
+      и при сбое всех зеркал отдаёт прошлый удачный ответ;
+   2) если бэкенд не ответил, браузер сам ходит по тому же списку зеркал.
    Поиск Яндекса по организациям не используется: на него не тратятся запросы и токены.
    Без ключа карты список всё равно работает, вместо карты показывается заглушка.
+   Если пользователь находится вне Беларуси, показываем центр Минска.
    Логи: в консоли браузера (F12) строки с префиксом [NearbyMap].
    Показываем только государственные учреждения: найденное фильтруется по названию и тегам объекта. */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -31,14 +35,23 @@ type Place = {
 };
 type Origin = { coords: Coords; real: boolean };
 type Status = 'idle' | 'locating' | 'searching' | 'ready' | 'error';
+type Loaded = { elements: any[]; stale: boolean; source: string };
 
 const KEY = import.meta.env.VITE_YANDEX_MAPS_KEY as string | undefined;
 const MINSK: Coords = [53.9006, 27.559];
 const MAX_SHOWN = 8;
 const MAX_DIST = 25000;
 const OSM_RADIUS = 10000;
+const BACKEND_TIMEOUT_MS = 60000;
 const LOG = '[NearbyMap]';
-const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
+const OVERPASS = [
+  'https://ovp.dresel.systems/api/interpreter',
+  'https://overpass.private.coffee/api/interpreter',
+  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+  'https://overpass-api.de/api/interpreter',
+];
+
+const inBelarus = (lat: number, lon: number) => lat >= 51 && lat <= 56.5 && lon >= 23 && lon <= 33;
 
 const ALL = { id: 'all', ru: 'Все', be: 'Усе' };
 const CATEGORIES: Category[] = [
@@ -64,10 +77,11 @@ const T = {
     locate: 'Обновить местоположение',
     locating: 'Определяем ваше местоположение…',
     searching: 'Ищем учреждения рядом…',
-    denied: 'Геолокация недоступна, показываем окрестности центра Минска.',
+    denied: 'Геолокация недоступна или вы вне Беларуси, показываем окрестности центра Минска.',
     empty: 'Рядом ничего не нашлось. Попробуйте другой тип учреждения.',
     error: 'Не удалось получить список учреждений. Попробуйте позже.',
     osmNote: 'Список собран из открытых данных OpenStreetMap: часть учреждений могла не попасть в него.',
+    stale: 'Серверы OpenStreetMap сейчас недоступны, показан сохранённый ранее список.',
     nokey: 'Карта сейчас недоступна, но список учреждений ниже работает.',
     route: 'Маршрут',
     you: 'Вы здесь',
@@ -81,15 +95,16 @@ const T = {
     locate: 'Абнавіць месцазнаходжанне',
     locating: 'Вызначаем ваша месцазнаходжанне…',
     searching: 'Шукаем ўстановы побач…',
-    denied: 'Геалакацыя недаступная, паказваем наваколле цэнтра Мінска.',
+    denied: 'Геалакацыя недаступная або вы ўсе Беларусі, паказваем наваколле цэнтра Мінска.',
     empty: 'Побач нічога не знайшлося. Паспрабуйце іншы тып установы.',
     error: 'Не ўдалося атрымаць спіс ўстаноў. Паспрабуйце пазней.',
     osmNote: 'Спіс зобраны з адкрытых дадзеных OpenStreetMap: частка ўстаноў магла не трапіць у яго.',
-    nokey: 'Карта зараз недаступная, але спіс устаноў ніжэй працуе.',
+    stale: 'Серверы OpenStreetMap зараз недаступныя, паказаны захаваны раней спіс.',
+    nokey: 'Карта зараз недаступная, але спіс ўстаноў ніжэй працуе.',
     route: 'Маршрут',
     you: 'Вы тут',
     mapLabel: 'Карта дзяржаўных ўстаноў',
-    credit: 'Карта — Яндэкс Карты, спіс устаноў — даныя © удзельнікі OpenStreetMap. Гадзіны працы і адрас лепш удакладніць перад візітам.',
+    credit: 'Карта — Яндэкс Карты, спіс ўстаноў — даныя © удзельнікі OpenStreetMap. Гадзіны працы і адрас лепш удакладніць перад візітам.',
   },
 } as const;
 
@@ -124,6 +139,18 @@ function distance(a: Coords, b: Coords): number {
   return 2 * 6371000 * Math.asin(Math.sqrt(h));
 }
 
+function buildQuery(c: Coords): string {
+  const around = `(around:${OSM_RADIUS},${c[0]},${c[1]})`;
+  return (
+    `[out:json][timeout:25];(` +
+    `nwr["name"~"${OSM_NAME}",i]${around};` +
+    `nwr["name:ru"~"${OSM_NAME}",i]${around};` +
+    `nwr["amenity"~"^(townhall|register_office)$"]${around};` +
+    `);out tags center 250;`
+  );
+}
+
+// Запасной путь: браузер сам опрашивает зеркала по очереди.
 async function overpass(query: string): Promise<{ elements?: any[] }> {
   let lastError = '';
   for (const url of OVERPASS) {
@@ -139,18 +166,28 @@ async function overpass(query: string): Promise<{ elements?: any[] }> {
   throw new Error(lastError || 'Overpass');
 }
 
-async function searchOsm(c: Coords): Promise<Place[]> {
-  const around = `(around:${OSM_RADIUS},${c[0]},${c[1]})`;
-  const query =
-    `[out:json][timeout:25];(` +
-    `nwr["name"~"${OSM_NAME}",i]${around};` +
-    `nwr["name:ru"~"${OSM_NAME}",i]${around};` +
-    `nwr["amenity"~"^(townhall|register_office)$"]${around};` +
-    `);out tags center 250;`;
-  const data = await overpass(query);
-  console.info(`${LOG} OpenStreetMap: получено элементов до фильтрации: ${(data.elements ?? []).length}`);
+async function loadElements(c: Coords): Promise<Loaded> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), BACKEND_TIMEOUT_MS);
+  try {
+    const res = await fetch(`/api/nearby?lat=${c[0]}&lon=${c[1]}&radius=${OSM_RADIUS}`, { signal: controller.signal });
+    if (res.ok) {
+      const data = await res.json();
+      return { elements: data.elements ?? [], stale: Boolean(data.stale), source: `бэкенд (${data.source ?? '?'}${data.cached ? ', кэш' : ''})` };
+    }
+    console.warn(`${LOG} /api/nearby: HTTP ${res.status}, пробуем зеркала из браузера`);
+  } catch (e) {
+    console.warn(`${LOG} /api/nearby недоступен, пробуем зеркала из браузера`, e);
+  } finally {
+    window.clearTimeout(timer);
+  }
+  const data = await overpass(buildQuery(c));
+  return { elements: data.elements ?? [], stale: false, source: 'браузер (Overpass)' };
+}
+
+function parsePlaces(elements: any[], c: Coords): Place[] {
   const out: Place[] = [];
-  for (const el of data.elements ?? []) {
+  for (const el of elements) {
     const tags = el.tags ?? {};
     const name = String(tags['name:ru'] ?? tags.name ?? '');
     if (!name) continue;
@@ -194,6 +231,7 @@ export default function NearbyMap({ lang }: { lang: Lang }) {
   const [origin, setOrigin] = useState<Origin | null>(null);
   const [denied, setDenied] = useState(false);
   const [status, setStatus] = useState<Status>('idle');
+  const [stale, setStale] = useState(false);
   const [errorText, setErrorText] = useState('');
   const [all, setAll] = useState<Place[]>([]);
   const [cat, setCat] = useState('all');
@@ -217,7 +255,11 @@ export default function NearbyMap({ lang }: { lang: Lang }) {
       return;
     }
     navigator.geolocation.getCurrentPosition(
-      (pos) => setOrigin({ coords: [pos.coords.latitude, pos.coords.longitude], real: true }),
+      (pos) => {
+        const { latitude, longitude } = pos.coords;
+        if (inBelarus(latitude, longitude)) setOrigin({ coords: [latitude, longitude], real: true });
+        else fallback();
+      },
       fallback,
       { timeout: 10000, maximumAge: 300000 },
     );
@@ -243,19 +285,22 @@ export default function NearbyMap({ lang }: { lang: Lang }) {
     return () => io.disconnect();
   }, [locate]);
 
-  // Список учреждений: только OpenStreetMap.
+  // Список учреждений: только OpenStreetMap (через наш бэкенд, запасной вариант — напрямую).
   useEffect(() => {
     if (!origin) return;
     let cancelled = false;
     setStatus('searching');
     setErrorText('');
+    setStale(false);
     setActive(null);
     console.info(`${LOG} поиск учреждений: точка ${origin.coords.join(', ')} (${origin.real ? 'геолокация' : 'центр Минска'})`);
-    searchOsm(origin.coords)
-      .then((list) => {
+    loadElements(origin.coords)
+      .then((loaded) => {
         if (cancelled) return;
-        console.info(`${LOG} ИСТОЧНИК списка: OpenStreetMap (Overpass), после фильтра «госучреждения» осталось объектов: ${list.length}`);
+        const list = parsePlaces(loaded.elements, origin.coords);
+        console.info(`${LOG} ИСТОЧНИК списка: ${loaded.source}; элементов ${loaded.elements.length}, после фильтра «госучреждения» ${list.length}`);
         setAll(list.filter((p) => p.dist <= MAX_DIST).sort((a, b) => a.dist - b.dist));
+        setStale(loaded.stale);
         setStatus('ready');
       })
       .catch((e) => {
@@ -368,6 +413,7 @@ export default function NearbyMap({ lang }: { lang: Lang }) {
             {status === 'locating' && <p className='nearby-note'>{t.locating}</p>}
             {status === 'searching' && <p className='nearby-note'>{t.searching}</p>}
             {status === 'ready' && <p className='nearby-note'>{t.osmNote}</p>}
+            {status === 'ready' && stale && <p className='nearby-note'>{t.stale}</p>}
             {status === 'error' && (
               <p className='nearby-note is-error'>
                 {t.error}
