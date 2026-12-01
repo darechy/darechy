@@ -11,7 +11,7 @@
    Фильтр строгий: объект попадает в список, только если его название подходит под категорию (жёсткие фразы, не корни)
    или это amenity=townhall/register_office. Теги office=* сами по себе не делают объект госучреждением.
    Показ: в выбранной категории до MAX_SHOWN_CAT ближайших мест; во вкладке «Все» до MAX_SHOWN, не больше PER_CAT_ALL на категорию.
-   Время работы: в списке статус «Открыто/Закрыто» и часы на сегодня (по времени Минска), полное расписание по дням — по нажатию на объект. */
+   Время работы: в списке статус «Открыто/Закрыто» и часы на сегодня (по времени Минска), полное расписание по дням — по нажатию на объект (повторное нажатие сворачивает). */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { Lang } from './i18n';
@@ -620,7 +620,8 @@ export default function NearbyMap({ lang }: { lang: Lang }) {
                     className='nearby-item'
                     type='button'
                     aria-current={active === p.id ? 'true' : undefined}
-                    onClick={() => setActive(p.id)}
+                    aria-expanded={active === p.id}
+                    onClick={() => setActive(active === p.id ? null : p.id)}
                   >
                     <span className='nearby-pin' aria-hidden='true'>
                       <svg width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='currentColor' strokeWidth='2' strokeLinecap='round' strokeLinejoin='round'>
