@@ -113,6 +113,58 @@
   white-space: nowrap;
 }
 
+.nearby-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 650;
+}
+
+.nearby-status::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.nearby-status.is-open { color: var(--ok, #15803d); }
+.nearby-status.is-closed { color: var(--err, #b91c1c); }
+
+.nearby-week {
+  width: calc(100% - 40px);
+  margin: 0 0 10px;
+  margin-inline-start: 40px;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.nearby-week th,
+.nearby-week td {
+  padding: 6px 8px;
+  border-top: 1px solid var(--line);
+  text-align: start;
+  font-weight: 500;
+}
+
+.nearby-week th { color: var(--ink-2); }
+.nearby-week .is-off { color: var(--ink-2); }
+
+.nearby-week tr.is-today th,
+.nearby-week tr.is-today td {
+  background: var(--soft);
+  color: var(--primary);
+  font-weight: 650;
+}
+
+.nearby-raw-hours,
+.nearby-allday {
+  margin: 0 0 6px;
+  margin-inline-start: 40px;
+  color: var(--ink-2);
+  font-size: 14px;
+}
+
 .nearby-actions {
   display: flex;
   flex-wrap: wrap;
