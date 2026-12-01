@@ -4,6 +4,10 @@
 Здесь зеркала опрашиваются со сдвигом по времени: первое сразу, остальные через STAGGER секунд каждое.
 Побеждает первое успешное, остальные запросы отменяются. Если все зеркала ответили ошибкой, делается ещё один
 круг. Один запрос зеркалу ограничен MIRROR_TIMEOUT секундами, поэтому ожидание всегда конечно.
+
+Запрос лёгкий: прямоугольник (bbox) вместо круга, поиск по тегам (amenity=townhall/register_office,
+office=government/tax/administrative/military) плюс поиск по названию без учёта регистра только внутри этого
+прямоугольника. Радиус поиска ограничен MAX_SEARCH_RADIUS, тяжёлые запросы зеркала часто не успевают.
 Результат кэшируется на сутки по сетке координат (~2 км), а если зеркала недоступны, отдаётся прошлый
 удачный ответ (до 14 дней) с признаком stale.
 
@@ -14,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import os
 import time
 from typing import Any
@@ -34,18 +39,21 @@ DEFAULT_MIRRORS = (
     "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
 )
 
+# Регистр учитываем вручную ([Пп]), чтобы не включать дорогой флаг регистронезависимого поиска.
 OSM_NAME = (
-    "ЖЭС|ЖРЭО|ЖРЭУ|жилищно|жыллёв|паспортн|пашпартн|военн|ваенн|комиссариат|камісарыят|военкомат|исполком|"
-    "исполнительн|выканкам|выканаўч|ЗАГС|налогов|падатков|социальн|сацыяльн|занятост|занятасц"
+    "ЖЭС|ЖРЭО|ЖРЭУ|ЗАГС|[Жж]илищн|[Жж]ыллёв|[Пп]аспортн|[Пп]ашпартн|[Вв]оенн|[Вв]аенн|"
+    "[Кк]омиссариат|[Кк]амісарыят|[Ии]сполком|[Ии]сполнительн|[Вв]ыканкам|[Вв]ыканаўч|"
+    "[Нн]алогов|[Пп]адатков|[Сс]оциальн|[Сс]ацыяльн|[Зз]анятост|[Зз]анятасц"
 )
 
 USER_AGENT = "DaRechy/0.2 (portal of public services of Belarus; educational project)"
 FRESH_SECONDS = 24 * 3600
 STALE_SECONDS = 14 * 24 * 3600
 GRID = 0.02  # шаг сетки кэша в градусах, ~2 км
+MAX_SEARCH_RADIUS = 6000  # м, больше зеркала обрабатывают слишком долго
 EXTRA_RADIUS = 1500  # запас, чтобы округление точки не теряло объекты
 MAX_CACHE = 300
-MIRROR_TIMEOUT = 12.0  # секунд на один запрос к зеркалу
+MIRROR_TIMEOUT = 16.0  # секунд на один запрос к зеркалу
 STAGGER = 1.0  # пауза перед запросом к каждому следующему зеркалу
 ROUNDS = 2  # сколько кругов по зеркалам, если все ответили ошибкой
 ROUND_PAUSE = 1.5
@@ -72,13 +80,16 @@ def mirrors() -> list[str]:
 
 
 def build_query(lat: float, lon: float, radius: int) -> str:
-    around = f"(around:{radius},{lat},{lon})"
+    """Лёгкий запрос: bbox вокруг точки, теги госучреждений и название внутри bbox."""
+    d_lat = radius / 111_320
+    d_lon = radius / (111_320 * max(math.cos(math.radians(lat)), 0.2))
+    bbox = f"{lat - d_lat:.5f},{lon - d_lon:.5f},{lat + d_lat:.5f},{lon + d_lon:.5f}"
     return (
-        "[out:json][timeout:12];("
-        f'nwr["name"~"{OSM_NAME}",i]{around};'
-        f'nwr["name:ru"~"{OSM_NAME}",i]{around};'
-        f'nwr["amenity"~"^(townhall|register_office)$"]{around};'
-        ");out tags center 250;"
+        f"[out:json][timeout:15][bbox:{bbox}];("
+        'nwr["amenity"~"^(townhall|register_office)$"];'
+        'nwr["office"~"^(government|tax|administrative|military)$"];'
+        f'nwr["name"~"{OSM_NAME}"];'
+        ");out tags center 150;"
     )
 
 
@@ -150,7 +161,8 @@ async def nearby(
 
     clat = round(round(lat / GRID) * GRID, 4)
     clon = round(round(lon / GRID) * GRID, 4)
-    key: CacheKey = (clat, clon, radius)
+    search_radius = min(radius, MAX_SEARCH_RADIUS)
+    key: CacheKey = (clat, clon, search_radius)
 
     hit = _cache.get(key)
     if hit and _now() - hit[0] < FRESH_SECONDS:
@@ -163,7 +175,7 @@ async def nearby(
             return {"elements": hit[1], "source": hit[2], "cached": True, "stale": False}
         try:
             elements, source = await query_mirrors(
-                build_query(clat, clon, radius + EXTRA_RADIUS), mirrors()
+                build_query(clat, clon, search_radius + EXTRA_RADIUS), mirrors()
             )
         except RuntimeError as exc:
             if hit and _now() - hit[0] < STALE_SECONDS:
