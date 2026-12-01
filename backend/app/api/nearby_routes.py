@@ -3,6 +3,7 @@
 Источники данных, по порядку:
 1) 2ГИС Places API, если задан ключ TWOGIS_API_KEY. Возвращает только действующие организации
    (закрытые в выдачу не попадают). Каждый ответ дополнительно фильтруется по названию.
+   График работы отдаётся в элементе дважды: текстом (tags.opening_hours) и структурой (schedule: is24x7 + week от Пн до Вс).
 2) Если ключа нет, 2ГИС недоступен или ничего не нашёл — OpenStreetMap через зеркала Overpass.
 Ответ кэшируется на сутки по сетке координат (~2 км), если все источники недоступны, отдаётся прошлый
 удачный ответ (до 14 дней) с признаком stale. Ключ из backend/.env в браузер не попадает.
@@ -187,6 +188,28 @@ def _schedule_text(schedule: Any) -> str:
     return "; ".join(f"{a}–{b} {t}" if a != b else f"{a} {t}" for a, b, t in groups)
 
 
+def _week_ranges(schedule: Any) -> dict[str, Any] | None:
+    """График 2ГИС в структуре для фронтенда: {is24x7, week}, где week — 7 дней (Пн..Вс), в каждом список [с, до]."""
+    if not isinstance(schedule, dict):
+        return None
+    if schedule.get("is_24x7"):
+        return {"is24x7": True, "week": []}
+    week: list[list[list[str]]] = []
+    for key, _label in WEEK:
+        day = schedule.get(key)
+        hours = day.get("working_hours") if isinstance(day, dict) else None
+        week.append(
+            [
+                [str(item["from"]), str(item["to"])]
+                for item in (hours or [])
+                if isinstance(item, dict) and item.get("from") and item.get("to")
+            ]
+        )
+    if not any(week):
+        return None
+    return {"is24x7": False, "week": week}
+
+
 def _to_element(item: dict[str, Any], category: str) -> dict[str, Any] | None:
     """Объект 2ГИС → элемент в формате OSM, который понимает фронтенд. Посторонние названия отсеиваются."""
     name = str(item.get("name") or "").strip()
@@ -205,7 +228,17 @@ def _to_element(item: dict[str, Any], category: str) -> dict[str, Any] | None:
         "dr_cat": category,
         "dr_source": "2gis",
     }
-    return {"type": "2gis", "id": str(item.get("id") or f"{lat},{lon}"), "lat": lat, "lon": lon, "tags": tags}
+    element: dict[str, Any] = {
+        "type": "2gis",
+        "id": str(item.get("id") or f"{lat},{lon}"),
+        "lat": lat,
+        "lon": lon,
+        "tags": tags,
+    }
+    week = _week_ranges(item.get("schedule"))
+    if week:
+        element["schedule"] = week
+    return element
 
 
 async def _ask_2gis(
