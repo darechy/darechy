@@ -37,3 +37,9 @@
 .nearby-map.leaflet-container {
   font: inherit;
 }
+
+/* Закрытие чата: у боковой панели есть transition на visibility (.33s). Родитель .asst уже hidden,
+   но панель наследует значение с анимацией и висит на главной. Пока чат закрыт, анимацию выключаем. */
+.asst.chat-page:not(.is-open) .chat-sidebar {
+  transition: none;
+}
