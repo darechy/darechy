@@ -10,7 +10,8 @@
    Логи: в консоли браузера (F12) строки с префиксом [NearbyMap].
    Фильтр строгий: объект попадает в список, только если его название подходит под категорию (жёсткие фразы, не корни)
    или это amenity=townhall/register_office. Теги office=* сами по себе не делают объект госучреждением.
-   Показ: в выбранной категории до MAX_SHOWN_CAT ближайших мест; во вкладке «Все» до MAX_SHOWN, не больше PER_CAT_ALL на категорию. */
+   Показ: в выбранной категории до MAX_SHOWN_CAT ближайших мест; во вкладке «Все» до MAX_SHOWN, не больше PER_CAT_ALL на категорию.
+   Время работы: в списке статус «Открыто/Закрыто» и часы на сегодня (по времени Минска), полное расписание по дням — по нажатию на объект. */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { Lang } from './i18n';
@@ -25,6 +26,8 @@ declare global {
 
 type Coords = [number, number];
 type Category = { id: string; ru: string; be: string; match: RegExp };
+type Range = [string, string];
+type Schedule = { is24x7: boolean; week: Range[][] };
 type Place = {
   id: string;
   cats: string[];
@@ -33,11 +36,13 @@ type Place = {
   coords: Coords;
   dist: number;
   hours?: string;
+  schedule?: Schedule;
   phone?: string;
 };
 type Origin = { coords: Coords; real: boolean };
 type Status = 'idle' | 'locating' | 'searching' | 'ready' | 'error';
 type Loaded = { elements: any[]; stale: boolean; source: string; provider: string };
+type OpenInfo = { state: 'open' | 'closed' | 'unknown'; today: string; note: string };
 
 const KEY = import.meta.env.VITE_YANDEX_MAPS_KEY as string | undefined;
 const MINSK: Coords = [53.9006, 27.559];
@@ -56,6 +61,13 @@ const OVERPASS = [
   'https://overpass.private.coffee/api/interpreter',
   'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
 ];
+
+const MINSK_TZ = 'Europe/Minsk';
+const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const DAY_LABELS: Record<Lang, string[]> = {
+  ru: ['Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота', 'Воскресенье'],
+  be: ['Панядзелак', 'Аўторак', 'Серада', 'Чацвер', 'Пятніца', 'Субота', 'Нядзеля'],
+};
 
 const inBelarus = (lat: number, lon: number) => lat >= 51 && lat <= 56.5 && lon >= 23 && lon <= 33;
 
@@ -116,6 +128,14 @@ const T = {
     mapLabel: 'Карта государственных учреждений',
     credit: 'Карта — Яндекс Карты, список учреждений — данные © участники OpenStreetMap. Часы работы и адрес лучше уточнить перед визитом.',
     creditTwogis: 'Карта — Яндекс Карты, список учреждений — данные 2ГИС. Часы работы и адрес лучше уточнить перед визитом.',
+    open: 'Открыто',
+    closed: 'Закрыто',
+    today: 'Сегодня',
+    dayOff: 'выходной',
+    allDay: 'круглосуточно',
+    until: 'до',
+    opensAt: 'откроется в',
+    weekTitle: 'Расписание по дням недели',
   },
   be: {
     title: 'Дзяржаўныя ўстановы побач',
@@ -136,8 +156,18 @@ const T = {
     mapLabel: 'Карта дзяржаўных ўстаноў',
     credit: 'Карта — Яндэкс Карты, спіс устаноў — даныя © удзельнікі OpenStreetMap. Гадзіны працы і адрас лепш удакладніць перад візітам.',
     creditTwogis: 'Карта — Яндэкс Карты, спіс устаноў — даныя 2ГІС. Гадзіны працы і адрас лепш удакладніць перад візітам.',
+    open: 'Адкрыта',
+    closed: 'Зачынена',
+    today: 'Сёння',
+    dayOff: 'выхадны',
+    allDay: 'кругласутачна',
+    until: 'да',
+    opensAt: 'адкрыецца ў',
+    weekTitle: 'Расклад па дзёнах тыдня',
   },
 } as const;
+
+type Tx = (typeof T)[Lang];
 
 let loader: Promise<any> | null = null;
 
@@ -168,6 +198,81 @@ function distance(a: Coords, b: Coords): number {
   const dLon = (b[1] - a[1]) * rad;
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(a[0] * rad) * Math.cos(b[0] * rad) * Math.sin(dLon / 2) ** 2;
   return 2 * 6371000 * Math.asin(Math.sqrt(h));
+}
+
+const toMin = (s: string) => {
+  const [h, m] = s.split(':');
+  return Number(h) * 60 + Number(m ?? 0);
+};
+
+// Текущий день недели (0 = понедельник) и минуты от полуночи по времени Минска, независимо от пояса компьютера.
+function minskClock(ts: number): { day: number; min: number } {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: MINSK_TZ,
+    weekday: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date(ts));
+  const get = (type: string) => parts.find((x) => x.type === type)?.value ?? '';
+  return {
+    day: Math.max(0, DAYS.indexOf(get('weekday'))),
+    min: Number(get('hour')) * 60 + Number(get('minute')),
+  };
+}
+
+function parseSchedule(raw: any): Schedule | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  if (raw.is24x7 === true) return { is24x7: true, week: [] };
+  if (!Array.isArray(raw.week) || raw.week.length !== 7) return undefined;
+  const week = raw.week.map((day: any) =>
+    Array.isArray(day)
+      ? day
+          .filter((r: any) => Array.isArray(r) && typeof r[0] === 'string' && typeof r[1] === 'string')
+          .map((r: any) => [r[0], r[1]] as Range)
+      : [],
+  );
+  return { is24x7: false, week };
+}
+
+// Статус «открыто/закрыто» на сейчас и часы на сегодня. Интервал «до» ≤ «с» считаем переходом через полночь.
+function openInfo(s: Schedule | undefined, ts: number, t: Tx): OpenInfo {
+  if (!s) return { state: 'unknown', today: '', note: '' };
+  if (s.is24x7) return { state: 'open', today: t.allDay, note: '' };
+  const { day, min } = minskClock(ts);
+  const ranges = s.week[day] ?? [];
+  const today = ranges.length ? ranges.map(([a, b]) => `${a}–${b}`).join(', ') : t.dayOff;
+  for (const [a, b] of s.week[(day + 6) % 7] ?? []) {
+    if (toMin(b) <= toMin(a) && min < toMin(b)) return { state: 'open', today, note: `${t.until} ${b}` };
+  }
+  for (const [a, b] of ranges) {
+    const from = toMin(a);
+    const to = toMin(b) <= from ? toMin(b) + 1440 : toMin(b);
+    if (min >= from && min < to) return { state: 'open', today, note: `${t.until} ${b}` };
+  }
+  const later = ranges.filter(([a]) => toMin(a) > min).sort((x, y) => toMin(x[0]) - toMin(y[0]))[0];
+  return { state: 'closed', today, note: later ? `${t.opensAt} ${later[0]}` : '' };
+}
+
+function WeekTable({ schedule, t, labels, today }: { schedule: Schedule; t: Tx; labels: string[]; today: number }) {
+  if (schedule.is24x7) return <p className='nearby-allday'>{t.allDay}</p>;
+  return (
+    <table className='nearby-week' aria-label={t.weekTitle}>
+      <tbody>
+        {labels.map((label, i) => {
+          const ranges = schedule.week[i] ?? [];
+          return (
+            <tr key={label} className={i === today ? 'is-today' : undefined}>
+              <th scope='row'>{label}</th>
+              <td className={ranges.length ? undefined : 'is-off'}>
+                {ranges.length ? ranges.map(([a, b]) => `${a}–${b}`).join(', ') : t.dayOff}
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
 }
 
 // Запрос для запасного пути (прямой вызов зеркал из браузера): тот же лёгкий bbox-запрос, что и на бэкенде.
@@ -274,6 +379,7 @@ function parsePlaces(elements: any[], c: Coords): Place[] {
       coords,
       dist: distance(c, coords),
       hours: tags.opening_hours,
+      schedule: parseSchedule(el.schedule),
       phone: tags.phone ?? tags['contact:phone'],
     });
   }
@@ -296,6 +402,13 @@ export default function NearbyMap({ lang }: { lang: Lang }) {
   const [all, setAll] = useState<Place[]>([]);
   const [cat, setCat] = useState('all');
   const [active, setActive] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+
+  // Раз в минуту обновляем «сейчас», чтобы статус «открыто/закрыто» не устаревал.
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 60000);
+    return () => window.clearInterval(id);
+  }, []);
 
   // В выбранной категории показываем до MAX_SHOWN_CAT ближайших; во вкладке «Все» не больше PER_CAT_ALL на категорию.
   const shown = useMemo(() => {
@@ -367,7 +480,7 @@ export default function NearbyMap({ lang }: { lang: Lang }) {
       .then((loaded) => {
         if (cancelled) return;
         const list = parsePlaces(loaded.elements, origin.coords);
-        console.info(`${LOG} ИСТОЧНИК списка: ${loaded.source}; элементов ${loaded.elements.length}, после фильтра «госучреждения» ${list.length}`);
+        console.info(`${LOG} ИСТОЧНИК списка: ${loaded.source}; элементов ${loaded.elements.length}, после фильтра «госучреждения» ${list.length}, с расписанием ${list.filter((p) => p.schedule).length}`);
         setAll(list.filter((p) => p.dist <= MAX_DIST).sort((a, b) => a.dist - b.dist));
         setStale(loaded.stale);
         setProvider(loaded.provider);
@@ -442,6 +555,7 @@ export default function NearbyMap({ lang }: { lang: Lang }) {
   );
 
   const busy = status === 'locating' || status === 'searching';
+  const todayIdx = minskClock(now).day;
   const routeHref = (p: Place) => {
     const to = `${p.coords[0]},${p.coords[1]}`;
     const from = origin?.real ? `${origin.coords[0]},${origin.coords[1]}` : '';
@@ -498,37 +612,52 @@ export default function NearbyMap({ lang }: { lang: Lang }) {
             {status === 'ready' && shown.length === 0 && <p className='nearby-note'>{t.empty}</p>}
           </div>
           <ul className='nearby-list'>
-            {shown.map((p) => (
-              <li key={p.id}>
-                <button
-                  className='nearby-item'
-                  type='button'
-                  aria-current={active === p.id ? 'true' : undefined}
-                  onClick={() => setActive(p.id)}
-                >
-                  <span className='nearby-pin' aria-hidden='true'>
-                    <svg width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='currentColor' strokeWidth='2' strokeLinecap='round' strokeLinejoin='round'>
-                      <path d='M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z' />
-                      <circle cx='12' cy='10' r='2.5' />
-                    </svg>
-                  </span>
-                  <span className='nearby-info'>
-                    <strong>{p.name}</strong>
-                    {p.address && <small>{p.address}</small>}
-                    {p.hours && <small>{p.hours}</small>}
-                  </span>
-                  <span className='nearby-dist'>{fmt(p.dist)}</span>
-                </button>
-                {active === p.id && (
-                  <div className='nearby-actions'>
-                    <a href={routeHref(p)} target='_blank' rel='noreferrer'>
-                      {t.route} ↗
-                    </a>
-                    {p.phone && <a href={`tel:${p.phone.replace(/[^+\d]/g, '')}`}>{p.phone}</a>}
-                  </div>
-                )}
-              </li>
-            ))}
+            {shown.map((p) => {
+              const info = openInfo(p.schedule, now, t);
+              return (
+                <li key={p.id}>
+                  <button
+                    className='nearby-item'
+                    type='button'
+                    aria-current={active === p.id ? 'true' : undefined}
+                    onClick={() => setActive(p.id)}
+                  >
+                    <span className='nearby-pin' aria-hidden='true'>
+                      <svg width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='currentColor' strokeWidth='2' strokeLinecap='round' strokeLinejoin='round'>
+                        <path d='M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z' />
+                        <circle cx='12' cy='10' r='2.5' />
+                      </svg>
+                    </span>
+                    <span className='nearby-info'>
+                      <strong>{p.name}</strong>
+                      {p.address && <small>{p.address}</small>}
+                      {info.state !== 'unknown' && (
+                        <small>
+                          <span className={`nearby-status is-${info.state}`}>{info.state === 'open' ? t.open : t.closed}</span>
+                          {` · ${t.today} ${info.today}${info.note ? ` · ${info.note}` : ''}`}
+                        </small>
+                      )}
+                    </span>
+                    <span className='nearby-dist'>{fmt(p.dist)}</span>
+                  </button>
+                  {active === p.id && (
+                    <>
+                      {p.schedule ? (
+                        <WeekTable schedule={p.schedule} t={t} labels={DAY_LABELS[lang]} today={todayIdx} />
+                      ) : p.hours ? (
+                        <p className='nearby-raw-hours'>{p.hours}</p>
+                      ) : null}
+                      <div className='nearby-actions'>
+                        <a href={routeHref(p)} target='_blank' rel='noreferrer'>
+                          {t.route} ↗
+                        </a>
+                        {p.phone && <a href={`tel:${p.phone.replace(/[^+\d]/g, '')}`}>{p.phone}</a>}
+                      </div>
+                    </>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         </div>
       </div>
