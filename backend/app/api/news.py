@@ -5,7 +5,7 @@ import json
 import math
 import sqlite3
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from secrets import compare_digest
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Response
@@ -80,7 +80,7 @@ def publish(draft: NewsDraft, settings=Depends(require_admin),
     tags = list(dict.fromkeys(tag.strip() for tag in draft.tags.split(",") if tag.strip()))
     with closing(connect()) as db, db:
         result = db.execute("INSERT INTO news VALUES (NULL,?,?,?,?,?,?,?,?)", (
-            title, body, json.dumps(tags), author, datetime.now(timezone.utc).isoformat(),
+            title, body, json.dumps(tags), author, datetime.now(UTC).isoformat(),
             photo, mime, draft.alt.strip(),
         ))
         return {"id": result.lastrowid}

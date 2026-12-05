@@ -12,7 +12,7 @@ import logging
 import sqlite3
 import threading
 from contextlib import contextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from app.core.config import REPO_DIR
@@ -95,7 +95,7 @@ CREATE INDEX IF NOT EXISTS plans_user_idx ON plans (user_id, created_at DESC);
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def _assemble(plans: list[dict], rows: list[dict]) -> list[dict]:

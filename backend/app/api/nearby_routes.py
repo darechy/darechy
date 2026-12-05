@@ -362,7 +362,7 @@ async def fetch_places(lat: float, lon: float, radius: int) -> tuple[list[dict[s
             if elements:
                 return elements, "2gis"
             logger.info("2ГИС ничего не нашёл рядом с %s,%s, пробуем OpenStreetMap", lat, lon)
-        except (RuntimeError, asyncio.TimeoutError) as exc:
+        except (TimeoutError, RuntimeError) as exc:
             logger.warning("2ГИС недоступен (%s), пробуем OpenStreetMap", exc or "тайм-аут")
     return await query_mirrors(build_query(lat, lon, radius), mirrors())
 

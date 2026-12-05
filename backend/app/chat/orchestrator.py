@@ -13,11 +13,11 @@ import re
 import time
 from typing import TYPE_CHECKING
 
-from app.llm.streaming import current_stream
 from app.chat.router import ServiceRouter
 from app.chat.sessions import SessionMemory
 from app.core.config import Settings
 from app.llm.client import LlmClient
+from app.llm.streaming import current_stream
 from app.models.schemas import ChatRequest, ChatResponse, Citation
 from app.retrieval.store import ChunkStore, tokenize
 from app.services.telemetry import measured, stage

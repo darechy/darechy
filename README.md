@@ -153,6 +153,23 @@ python -m app.bot.telegram
 
 ---
 
+## Деплой портала
+
+После зелёных тестов и сборки на `main` GitHub Actions выкладывает фронтенд,
+FastAPI и корпус на [darechy.jaraslau.dev](https://darechy.jaraslau.dev).
+Для повторного запуска используйте **Actions → CI → Run workflow** на `main`.
+
+На VPS команда `/usr/local/libexec/darechy-deploy` установлена из
+`scripts/deploy-vps.sh`. Ключ для неё хранится в секрете `VPS_SSH_KEY`
+окружения `production`, доверенный ключ сервера — в переменной `VPS_KNOWN_HOSTS`.
+После переключения релиза проверяются главная, `/health`, каталог и новости.
+При сбое скрипт восстанавливает предыдущий релиз и перезапускает API.
+Данные приложения находятся в `/srv/darechy/data`, конфиг API —
+в `/etc/darechy/api.env`. Они находятся за пределами релизов. Логи API —
+`journalctl -u darechy-api`.
+
+---
+
 ## Рабочий процесс (как ведём проект)
 
 1. **Задачи — в Issues.** Недельные гейты уже заведены: см. Issues. От задачи — ветка `feat/<номер>-краткое-имя` (например `feat/7-stt-pipeline`).
