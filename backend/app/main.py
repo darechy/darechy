@@ -5,10 +5,10 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.news import news_router
 from app.api.admin_routes import admin_router
 from app.api.integration_routes import integration_router
 from app.api.nearby_routes import nearby_router
+from app.api.news import news_router
 from app.api.plan_routes import plans_router
 from app.api.routes import api_router
 from app.chat.orchestrator import Orchestrator

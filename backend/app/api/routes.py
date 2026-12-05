@@ -3,14 +3,14 @@
 import asyncio
 import json
 import logging
+import tempfile
 from collections.abc import Callable
 from datetime import datetime
-from threading import Event
-from zoneinfo import ZoneInfo
-import tempfile
 from pathlib import Path
 from subprocess import CalledProcessError, TimeoutExpired
+from threading import Event
 from typing import Literal
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import StreamingResponse
@@ -18,8 +18,8 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from app.api.plan_routes import _bearer, current_user, get_store
-from app.llm.streaming import GenerationStopped, StreamRun, current_stream
 from app.chat.attachments import MAX_FILE_BYTES, extract_attachment
+from app.llm.streaming import GenerationStopped, StreamRun, current_stream
 from app.models.schemas import ChatRequest, ChatResponse, Situation
 from app.services.catalog import Catalog
 from app.voice.gateway import AUDIO_INPUT_FORMATS, VoiceGateway
