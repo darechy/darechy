@@ -53,6 +53,23 @@ class SessionMemory:
             turns.append({"role": "assistant", "content": assistant})
         self._append(session_id, turns)
 
+    def remember_services(self, session_id: str | None, question: str, services: list[str]) -> None:
+        if not session_id:
+            return
+        with self._lock:
+            turns = self._active_turns(session_id, time.monotonic())
+            for turn in reversed(turns):
+                if turn["role"] == "user":
+                    if turn["content"] == question:
+                        turn["services"] = tuple(services)
+                    return
+
+    def recent_services(self, session_id: str | None) -> list[str]:
+        for turn in reversed(self.history(session_id)):
+            if "services" in turn:
+                return list(turn["services"])
+        return []
+
     def _append(self, session_id: str | None, turns: list[dict]) -> None:
         if not session_id:
             return

@@ -45,7 +45,17 @@ export type ChatResponse = {
   refusal: boolean;
   suggested_services: string[];
   latency_ms: number;
+  source?: string;
+  presentation?: ChatPresentation | null;
+  context_services?: string[];
 };
+
+export type ChatOption = { service_id: string; title: string; question: string; plan_question?: string | null };
+
+export type ChatPresentation =
+  | { kind: 'checklist'; service_id: string; title: string; items: string[]; authority: string; cost: string }
+  | { kind: 'plan'; service_id: string; title: string; items: string[]; authority: string; deadline: string; cost: string }
+  | { kind: 'options'; intent: 'clarify' | 'services'; intro: string; options: ChatOption[] };
 
 export type ChatRequest = {
   message: string;
@@ -53,6 +63,8 @@ export type ChatRequest = {
   service_id?: string;
   top_k?: number;
   effort?: 'quick' | 'standard' | 'deep';
+  rich_ui?: boolean;
+  context_services?: string[];
 };
 
 // Планы и необязательные аккаунты (backend/app/api/plan_routes.py).

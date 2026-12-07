@@ -18,7 +18,16 @@ from app.chat.sessions import SessionMemory
 from app.core.config import Settings
 from app.llm.client import LlmClient
 from app.llm.streaming import current_stream
-from app.models.schemas import ChatRequest, ChatResponse, Citation
+from app.models.schemas import (
+    ChatChecklist,
+    ChatOption,
+    ChatOptions,
+    ChatPlan,
+    ChatRequest,
+    ChatResponse,
+    Citation,
+    Service,
+)
 from app.retrieval.store import ChunkStore, tokenize
 from app.services.telemetry import measured, stage
 
@@ -49,6 +58,19 @@ _DOC_INTENT_TOKENS = {
     "заявление", "свидетельство", "копия", "копии",
 }
 _DOCUMENT_REQUIREMENT = re.compile(r"\b(?:нужн\w*|обязательн\w*|потребу\w*)\s+ли\b", re.IGNORECASE)
+_PLAN_REQUEST = re.compile(
+    r"\b(?:план\b|пашагов\w*|пошагов\w*|по шагам|па кроках|с чего начать|з чаго пачаць|"
+    r"(?:что|чё|че|што) (?:мне |нам |теперь )?(?:делать|рабіць|дальше|далей)|"
+    r"как (?:это |мне |нам )?оформить|як (?:гэта )?аформіць)\b", re.IGNORECASE,
+)
+_BIRTH_SITUATION = re.compile(
+    r"\b(?:родил(?:ся|ась|ись|а)|нарадзі[ўл]ся|нарадзілася|из роддома|з радзільні)\b",
+    re.IGNORECASE,
+)
+_SERVICE_ALIASES = (
+    (re.compile(r"\b(?:расписатьс[яь]|поженитьс[яь]|ажаніцца|выйти замуж)\b"), "p5-2-registraciya-zaklyucheniya-braka"),
+    (re.compile(r"\b(?:сменить|поменять|змяніць)\s+(?:свою\s+)?(?:фамилию|прозвішча)\b"), "p5-8-registraciya-peremeny-familii-sobstven"),
+)
 _CARE_AT_HOME = re.compile(r"\b(?:декрет\w*|дома|сижу|сидим|сидит)\b", re.IGNORECASE)
 _YOUNG_CHILD = re.compile(r"\b(?:малыш\w*|маленьк\w+\s+реб[её]н\w*|реб[её]н\w*\s+до тр[её]х)\b", re.IGNORECASE)
 _SUPPORT_REQUEST = re.compile(r"\b(?:рассчитыва\w*|помощ\w*|поддерж\w*|выплат\w*|плат\w*|деньг\w*|положен\w*)\b", re.IGNORECASE)
@@ -91,6 +113,10 @@ _SEARCH_PHRASES = tuple(
 )
 
 REFUSAL_TEMPLATE = "По этому вопросу у меня нет подтверждённого ответа. Если уточните ситуацию, я попробую найти источник."
+BENEFIT_CHOICES = (
+    ("posobie-rozhdenie", "Разовое пособие при рождении ребёнка"),
+    ("posobie-uhod-do-3-let", "Ежемесячное пособие по уходу до трёх лет"),
+)
 
 
 # Маркеры вида [7-Z_st-12-п-1]. Кириллица обязательна: id пунктов собираются
@@ -339,7 +365,13 @@ class Orchestrator:
         ))
         personal = bool(re.search(r"\b(?:я|мне|меня|мой|моя|моего|моей|мы|нас|наш\w*)\b", message))
         needs_support = distress and personal
-        official = request.service_id or re.search(
+        plan_requested = bool(request.rich_ui and (
+            _PLAN_REQUEST.search(message) or (
+                re.search(r"\b(?:хочу|хотим|надо|нужно|собираемся|трэба|хачу|як|как)\b", message)
+                and any(pattern.search(message) for pattern, _ in _SERVICE_ALIASES)
+            )
+        ))
+        official = request.service_id or (plan_requested and not needs_support) or re.search(
             r"\b(?:пособ\w*|выплат\w*|документ\w*|справк\w*|"
             r"заявлен\w*|закон\w*|стать\w*|оформ\w*|наслед\w*|"
             r"пенси\w*|компенсац\w*|регистр\w*|курс доллара|курс евро)\b", message
@@ -361,11 +393,150 @@ class Orchestrator:
             conversation = self._conversation(request, started, decide_search=True)
             if conversation is not None:
                 return conversation
-        response = self._answer(request)
+        response = self._contextual_action(request, started, plan_requested) if request.rich_ui else None
+        if response is None:
+            response = self._answer(request)
         if response.refusal and response.answer == REFUSAL_TEMPLATE:
             response = self._phrase_refusal(request, response, started)
         if needs_support:
             response.answer = "Мне жаль, что вам приходится через это проходить.\n\n" + response.answer
+            response.presentation = None
+        if request.rich_ui:
+            response.context_services = self._response_services(request, response)
+            self.sessions.remember_services(request.session_id, request.message, response.context_services)
+        return response
+
+    def _response_services(self, request: ChatRequest, response: ChatResponse) -> list[str]:
+        if response.refusal:
+            return []
+        block = response.presentation
+        if isinstance(block, (ChatPlan, ChatChecklist)):
+            return [block.service_id]
+        if isinstance(block, ChatOptions):
+            return [option.service_id for option in block.options]
+        if not response.citations:
+            return []
+        services = self._services()
+        if request.service_id in services:
+            return [request.service_id]
+        ids = [service_id for service_id in response.suggested_services if service_id in services]
+        cited = {citation.chunk_id for citation in response.citations}
+        matching = [service_id for service_id in ids if any(
+            source.point in cited for source in services[service_id].sources
+        )]
+        return (matching or ids)[:5]
+
+    def _services(self) -> dict[str, Service]:
+        return {service.id: service for service in getattr(self.router, "_services", [])}
+
+    def _contextual_action(
+        self, request: ChatRequest, started: float, plan_requested: bool,
+    ) -> ChatResponse | None:
+        message = request.message.casefold()
+        if _OUTSIDE_SCOPE.search(message):
+            return None
+        docs = bool(
+            re.search(r"\b(?:документ\w*|бумаг\w*|дакумент\w*|папер\w*)\b", message)
+            and not self._is_document_requirement(message)
+            and (len(tokenize(message)) <= 6 or re.search(r"\b(?:по ней|по нему|для неё|к нему|па ёй)\b", message))
+        )
+        if not plan_requested and not docs:
+            return None
+
+        services = self._services()
+        if not services:
+            return None
+        if plan_requested and _BIRTH_SITUATION.search(message) and not request.service_id:
+            return None  # Сначала покажем направления, между которыми нужно выбрать.
+
+        previous = request.context_services or self.sessions.recent_services(request.session_id)
+        tokens = set(tokenize(message))
+        named = [
+            service.id for service in services.values()
+            if any(
+                len(words) >= 2 and words <= tokens
+                for phrase in [service.title, *service.keywords] if (words := set(tokenize(phrase)))
+            )
+        ]
+        aliases = [service_id for pattern, service_id in _SERVICE_ALIASES if pattern.search(message)]
+        if docs and not plan_requested and not previous and not request.service_id:
+            return None
+        explicit_choice = request.service_id and message.startswith((
+            "дай план по услуге «", "покажи чек-лист документов для услуги «",
+        ))
+        scoped = [request.service_id] if request.service_id else previous
+        candidates = scoped if explicit_choice else (aliases or named or scoped)
+        if not candidates and plan_requested:
+            candidates, _ = self._route(message)
+        ids = list(dict.fromkeys(service_id for service_id in candidates if service_id in services))[:5]
+        if not ids and not plan_requested:
+            return None
+        if len(ids) == 1:
+            service = services[ids[0]]
+            if not plan_requested:
+                scoped = request.model_copy(update={"service_id": service.id})
+                response = self._documents_answer(scoped, ids)
+                if response is not None:
+                    self._remember(request, response.answer)
+                    response.latency_ms = int((time.perf_counter() - started) * 1000)
+                    response.suggested_services = ids
+                return response
+            return self._service_plan(request, service, started)
+
+        intro = "По какой услуге нужен план?" if plan_requested else "Для какой услуги нужен список документов?"
+        if not ids:
+            if not re.search(r"\b(?:план|пошагов\w*|пашагов\w*)\b", message) and len(tokens) > 2:
+                return None
+            intro = "Что хотите оформить? Выберите похожую ситуацию или опишите её своими словами."
+            ids = [service.id for service in services.values() if service.checklist and service.sources][:3]
+        response = self._service_question(services, ids, intro, started, plan=plan_requested)
+        self._remember(request, response.answer)
+        return response
+
+    def _service_question(
+        self, services: dict[str, Service], ids: list[str], intro: str, started: float, *, plan: bool = False,
+    ) -> ChatResponse:
+        options = [
+            ChatOption(
+                service_id=service_id, title=services[service_id].title,
+                question=(
+                    f"Дай план по услуге «{services[service_id].title}»." if plan
+                    else f"Покажи чек-лист документов для услуги «{services[service_id].title}»."
+                ),
+            )
+            for service_id in ids
+        ]
+        answer = intro
+        if len(options) >= 2:
+            answer += "\n\n" + "\n".join(f"• {option.title}" for option in options)
+        response = self._done(answer, [], started=started, source="clarify")
+        if len(options) >= 2:
+            response.presentation = ChatOptions(intent="clarify", intro=intro, options=options)
+        return response
+
+    def _service_plan(self, request: ChatRequest, service: Service, started: float) -> ChatResponse | None:
+        citations = _citations_from(list(dict.fromkeys(s.point for s in service.sources if s.point)), self.store)
+        if not citations or not (service.checklist or service.authority or service.deadline):
+            return None
+        items = [item.item for item in service.checklist]
+        steps = []
+        if items:
+            steps.append("Подготовьте документы:\n" + "\n".join(f"• {item}" for item in items))
+        if service.authority:
+            steps.append(f"Куда подать документы: {service.authority}")
+        if service.deadline:
+            steps.append(f"Сроки: {service.deadline}")
+        if service.cost:
+            steps.append(f"Стоимость: {service.cost}")
+        answer = f"План оформления услуги «{service.title}».\n\n" + "\n\n".join(
+            f"{index}. {step}" for index, step in enumerate(steps, 1)
+        )
+        self._remember(request, answer)
+        response = self._done(answer, citations, suggested=[service.id], started=started, source="plan")
+        response.presentation = ChatPlan(
+            service_id=service.id, title=service.title, items=items,
+            authority=service.authority, deadline=service.deadline, cost=service.cost,
+        )
         return response
 
     def _phrase_refusal(self, request: ChatRequest, response: ChatResponse, started: float) -> ChatResponse:
@@ -520,39 +691,76 @@ class Orchestrator:
         if re.match(r"^(?:(?:можешь|пожалуйста) )?(?:напиши|сделай|создай|сгенерируй|написать) (?:мне )?(?:скрипт|код|программу)\b", message):
             return self._done("Скрипты и программы я не пишу. Могу помочь разобраться с госуслугами.",
                               [], refusal=True, started=started)
-        if re.fullmatch(r"(?:я )?(?:хочу |хотим |как )?оформить пособие на реб[её]нка", message):
+        if not request.service_id and re.fullmatch(
+            r"(?:я )?(?:хочу |хотим |как )?оформить пособие на реб[её]нка", message
+        ):
             self._remember(request, None)
-            return self._done("Какое пособие хотите оформить — разовое при рождении ребёнка "
-                              "или ежемесячное по уходу? Если не уверены, расскажите, сколько лет ребёнку.",
-                              [], started=started, source="clarify")
+            response = self._done(
+                "Какое пособие хотите оформить — разовое при рождении ребёнка "
+                "или ежемесячное по уходу? Если не уверены, расскажите, сколько лет ребёнку.",
+                [], started=started, source="clarify",
+            )
+            if request.rich_ui:
+                response.presentation = ChatOptions(
+                    intent="clarify",
+                    intro="Какое пособие хотите оформить? Если не уверены, расскажите, сколько лет ребёнку.",
+                    options=[
+                        ChatOption(service_id=service_id, title=title, question=f"Как оформить {title.lower()}?")
+                        for service_id, title in BENEFIT_CHOICES
+                    ],
+                )
+            return response
         if _OUTSIDE_SCOPE.search(request.message):
             return self._done("С этим запросом я не помогу. Могу подсказать по госуслугам Беларуси.", [], refusal=True, started=started)
         if (
-            re.search(r"\b(?:родил(?:ся|ась)|рождени\w*)\b", message)
-            and re.search(r"\b(?:какие|что)\b", message)
-            and re.search(r"\b(?:пособи|выплат)\w*\b", message)
+            (_BIRTH_SITUATION.search(message) or re.search(r"\bрождени\w*\b", message))
+            and (
+                (re.search(r"\b(?:какие|что)\b", message) and _BENEFIT.search(message))
+                or (request.rich_ui and _BIRTH_SITUATION.search(message) and _PLAN_REQUEST.search(message))
+            )
             and not (set(tokenize(message)) & _DOC_INTENT_TOKENS)
             and not re.search(r"\bиз документ\w+\b", message)
             and not _BIRTH_BENEFIT.search(message)
             and not request.service_id
         ):
             benefits = [
-                ("posobie-rozhdenie", "Разовое пособие при рождении ребёнка", "st-11_п-2"),
-                ("posobie-uhod-do-3-let", "Ежемесячное пособие по уходу до трёх лет", "st-13_п-2"),
+                (*BENEFIT_CHOICES[0], "st-11_п-2"),
+                (*BENEFIT_CHOICES[1], "st-13_п-2"),
                 ("posobie-12-nedel", "Разовое пособие при постановке на учёт до 12 недель беременности", "st-10_п-1"),
             ]
-            lines, citations, services = [], [], []
+            options, citations = [], []
             for service_id, title, point in benefits:
                 sources = _citations_from([f"{_BENEFIT_ACT}_{point}"], self.store)
                 if sources:
-                    lines.append(f"• {title}.")
+                    options.append(ChatOption(
+                        service_id=service_id, title=title,
+                        question=f"Покажи чек-лист документов для услуги «{title}».",
+                        plan_question=f"Дай план по услуге «{title}».",
+                    ))
                     citations.extend(sources)
-                    services.append(service_id)
-            if lines:
-                answer = "После рождения ребёнка проверьте условия этих выплат:\n\n" + "\n".join(lines)
+            if options:
+                intro = "После рождения ребёнка проверьте условия этих выплат:"
+                registration_id = "p5-1-registraciya-rozhdeniya"
+                if request.rich_ui and _PLAN_REQUEST.search(message) and (registration := self._services().get(registration_id)):
+                    registry_sources = _citations_from([s.point for s in registration.sources if s.point], self.store)
+                    if registry_sources:
+                        options.insert(0, ChatOption(
+                            service_id=registration.id, title=registration.title,
+                            question=f"Покажи чек-лист документов для услуги «{registration.title}».",
+                            plan_question=f"Дай план по услуге «{registration.title}».",
+                        ))
+                        citations = registry_sources + citations
+                        intro = "После рождения ребёнка можно начать с регистрации и проверить, какие выплаты вам подходят:"
+                answer = intro + "\n\n" + "\n".join(f"• {option.title}." for option in options)
                 answer += "\n\nМогу подсказать, какие документы нужны и куда подать заявление."
                 self._remember(request, answer)
-                return self._done(answer, citations, suggested=services, started=started, source="extractive")
+                response = self._done(
+                    answer, citations, suggested=[option.service_id for option in options],
+                    started=started, source="extractive",
+                )
+                if request.rich_ui and len(options) >= 2:
+                    response.presentation = ChatOptions(intent="services", intro=intro, options=options)
+                return response
         history = self.sessions.history(request.session_id)
         query = request.message
         if all(pattern.search(query) for pattern in (_CARE_AT_HOME, _YOUNG_CHILD, _SUPPORT_REQUEST)):
@@ -563,8 +771,9 @@ class Orchestrator:
         # Маршрут считается ПЕРВЫМ: он нужен и слою доучивания (выученный ответ,
         # привязанный к услуге, уместен только если вопрос — об этой услуге),
         # и скоупу поиска.
+        requested_checklist = request.rich_ui and request.service_id and "чек-лист" in message
         route_started = time.perf_counter()
-        routed, routed_by = self._route(query)
+        routed, routed_by = ([request.service_id], "context") if requested_checklist else self._route(query)
         route_ms = int((time.perf_counter() - route_started) * 1000)
         if not request.service_id and _SUPPORT_REQUEST.search(message):
             if _EARLY_REGISTRATION.search(message) and re.search(r"\bбеременн\w*\b", message):
@@ -581,7 +790,8 @@ class Orchestrator:
         # Слой доучивания: ответ, подтверждённый администратором, важнее
         # генерации. Отвечает мгновенно и не зависит от качества модели, но
         # цитаты всё равно берутся из корпуса — не из текста администратора.
-        taught = self._taught_answer(request, routed)
+        documents_answer = self._documents_answer(request, routed) if requested_checklist else None
+        taught = self._taught_answer(request, routed) if documents_answer is None else None
         if taught is not None:
             self._remember(request, taught.answer)
             return self._done(
@@ -599,20 +809,30 @@ class Orchestrator:
         # Замер на живом сервере: на вопрос «какие документы нужны для
         # регистрации брака» модель отдала одну строку из списка вместо всего
         # перечня документов.
-        documents_answer = self._documents_answer(request, routed)
+        if not requested_checklist:
+            documents_answer = self._documents_answer(request, routed)
         if documents_answer is not None:
             self._remember(request, documents_answer.answer)
-            return self._done(
-                documents_answer.answer,
-                documents_answer.citations,
-                suggested=suggested,
-                started=started,
-                source="checklist",
-            )
+            documents_answer.suggested_services = [request.service_id] if request.service_id else suggested
+            documents_answer.latency_ms = int((time.perf_counter() - started) * 1000)
+            return documents_answer
 
         # Интент «какие документы» без распознанной услуги: уточняем, а не
         # угадываем. Иначе ответ будет не про тот документ, который спросили.
         if self._needs_clarification(request, routed, history):
+            services = self._services()
+            options = [
+                service_id for service_id in ("p5-1-registraciya-rozhdeniya", "p5-2-registraciya-zaklyucheniya-braka",
+                                              "p5-8-registraciya-peremeny-familii-sobstven")
+                if service_id in services
+            ]
+            if request.rich_ui and len(options) >= 2:
+                response = self._service_question(
+                    services, options, "Для какой услуги нужны документы? Можно выбрать вариант или написать своими словами.",
+                    started,
+                )
+                self._remember(request, response.answer)
+                return response
             answer = CLARIFY_TEMPLATE.format(services=self._service_titles())
             self._remember(request, answer)
             return self._done(
@@ -691,6 +911,14 @@ class Orchestrator:
             prompt += ("\nДай краткий вывод, затем объясни, как условия и исключения "
                        "в приведённых нормах влияют на вывод. На каждый шаг дай ссылку. "
                        "Покажи только объяснение по источникам, без черновика рассуждений.")
+        if request.rich_ui and request.effort != "quick":
+            prompt += (
+                "\nПодбирай форму ответа по смыслу. Для порядка из трёх или более действий "
+                "используй нумерованный Markdown-список. Для сравнения двух или трёх вариантов "
+                "по нескольким общим критериям используй Markdown-таблицу: первый столбец — критерий, "
+                "остальные — варианты. Если структура не помогает, отвечай обычным текстом. "
+                "Не достраивай список или таблицу фактами без источников."
+            )
 
         context = self._build_context(request, hits, excerpts, history)
         llm_answer = (
@@ -769,19 +997,36 @@ class Orchestrator:
 
     def _documents_answer(self, request: ChatRequest, routed: list[str]) -> ChatResponse | None:
         """Собирает ответ про документы из карточки услуги. None — не наш случай."""
-        if not routed or self.router is None or not self.settings.checklist_answers:
+        if not (request.service_id or routed) or self.router is None or not self.settings.checklist_answers:
             return None
         if not (set(tokenize(request.message)) & _DOC_INTENT_TOKENS) and not re.search(
-            r"\bиз документ\w+\b", request.message, re.IGNORECASE
+            r"\b(?:из|чек-лист) документ\w+\b", request.message, re.IGNORECASE
         ):
             return None
         if self._is_document_requirement(request.message) or _APPLICATION_AUTHORITY.search(request.message):
             return None
 
         services = {service.id: service for service in getattr(self.router, "_services", [])}
-        service = services.get(routed[0])
+        service = services.get(request.service_id or routed[0])
         if service is None or not service.checklist:
             return None
+
+        if request.rich_ui and not request.service_id and len(routed) > 1:
+            matches = [
+                candidate for service_id in routed
+                if (candidate := services.get(service_id)) is not None
+            ]
+            question_tokens = set(tokenize(request.message))
+            exact = [
+                candidate for candidate in matches if set(tokenize(candidate.title)) <= question_tokens
+            ]
+            if len(exact) == 1:
+                service = exact[0]
+            elif len(matches) >= 2:
+                return self._service_question(
+                    services, [candidate.id for candidate in matches],
+                    "Для какой услуги нужен список документов?", time.perf_counter(),
+                )
 
         items = "\n".join(f"• {item.item}" for item in service.checklist)
         authority_line = f"Куда обращаться: {service.authority}.\n" if service.authority else ""
@@ -802,7 +1047,16 @@ class Orchestrator:
         )
         if not citations:
             return None  # нет подтверждённой нормы — пусть работает обычный путь
-        return ChatResponse(answer=answer, citations=citations)
+        presentation = None
+        if request.rich_ui and len(service.checklist) >= 2:
+            presentation = ChatChecklist(
+                service_id=service.id, title=service.title,
+                items=[item.item for item in service.checklist],
+                authority=service.authority, cost=service.cost,
+            )
+        return ChatResponse(
+            answer=answer, citations=citations, source="checklist", presentation=presentation,
+        )
 
     @staticmethod
     def _is_document_requirement(message: str) -> bool:

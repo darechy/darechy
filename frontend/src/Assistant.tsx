@@ -3,7 +3,8 @@ import type { FormEvent } from 'react';
 
 import VedaMark from './VedaMark';
 
-import { ApiError, fetchChatQuota, postChat, streamChat, transcribe, type ChatQuota, type ChatResponse } from './api';
+import { ApiError, fetchChatQuota, postChat, streamChat, transcribe, type ChatOption, type ChatQuota, type ChatResponse } from './api';
+import ChatPresentation from './ChatPresentation';
 import ThinkingStatus from './ThinkingStatus';
 import { AppCtx } from './context';
 import { EXAMPLES, useT } from './i18n';
@@ -15,7 +16,7 @@ export type AssistantRequest = { text?: string; serviceId?: string; voice?: bool
 
 type Msg =
   | { role: 'user'; text: string; attachment?: string }
-  | { role: 'bot'; resp: ChatResponse; rating?: 'like' | 'dislike' }
+  | { role: 'bot'; resp: ChatResponse; rating?: 'like' | 'dislike'; checked?: number[] }
   | { role: 'error'; text: string };
 
 type SavedChat = { id: string; messages: Msg[] };
@@ -140,6 +141,8 @@ export default function Assistant({
   const discard = useRef(false);
   const sessionId = useRef(history[0]?.id ?? newSessionId());
   const recorder = useRef<MediaRecorder | null>(null);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const latestPresentation = useRef<HTMLDivElement | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
@@ -216,8 +219,8 @@ export default function Assistant({
 
   const pushError = (text: string) => setMessages((prev) => [...prev, { role: 'error', text }]);
 
-  const send = async (raw: string) => {
-    const file = page ? attachment : null;
+  const send = async (raw: string, optionService?: string) => {
+    const file = page && !optionService ? attachment : null;
     const message = raw.trim() || (file ? (lang === 'be' ? 'Сцісла растлумач, што ў гэтым файле.' : 'Кратко объясни, что в этом файле.') : '');
     if (!message || busyRef.current) return;
     if (page && effort === 'deep' && !signedIn) {
@@ -232,12 +235,22 @@ export default function Assistant({
     setDraftReply('');
     busyRef.current = true;
     setBusy(true);
-    setInput('');
-    setAttachment(null);
-    setAttachmentError('');
+    if (!optionService) {
+      setInput('');
+      setAttachment(null);
+      setAttachmentError('');
+    }
     setMessages((prev) => [...prev, { role: 'user', text: message, attachment: file?.name }]);
     try {
-      const body = { message, session_id: sessionId.current, service_id: serviceRef.current, top_k: effort === 'quick' ? 4 : effort === 'deep' ? 8 : 6, effort };
+      const previous = [...messages].reverse().find(entry => entry.role === 'bot' &&
+        entry.resp.source !== 'conversation' && entry.resp.source !== 'attachment');
+      const contextServices = previous?.role === 'bot' && !previous.resp.refusal
+        ? (previous.resp.context_services ?? previous.resp.suggested_services).slice(0, 5) : [];
+      const body = {
+        message, session_id: sessionId.current, service_id: optionService ?? serviceRef.current,
+        top_k: effort === 'quick' ? 4 : effort === 'deep' ? 8 : 6, effort, rich_ui: page,
+        context_services: page ? contextServices : undefined,
+      };
       const resp = page ? await streamChat(body, file, controller.signal, text => {
         draftRef.current += text;
         setDraftReply(draftRef.current);
@@ -251,7 +264,7 @@ export default function Assistant({
           role: 'bot', resp: { answer: partial, citations: [], refusal: false, suggested_services: [], latency_ms: 0 },
         }]);
       } else {
-        setInput(raw);
+        if (!optionService) setInput(raw);
         if (file) setAttachment(file);
         if (err instanceof ApiError && err.status === 401 && effort === 'deep') onLogin?.();
         pushError(`${t('chat_err')}: ${err instanceof Error ? err.message : String(err)}`);
@@ -263,6 +276,22 @@ export default function Assistant({
       busyRef.current = false;
       setBusy(false);
     }
+  };
+
+  const chooseOption = (option: ChatOption) => {
+    if (busyRef.current || recording || transcribing) return;
+    void send(option.question, option.service_id);
+  };
+
+  const toggleDocument = (messageIndex: number, item: number) => {
+    setMessages(previous => previous.map((entry, index) => {
+      if (index !== messageIndex || entry.role !== 'bot') return entry;
+      const checked = entry.checked ?? [];
+      return {
+        ...entry,
+        checked: checked.includes(item) ? checked.filter(value => value !== item) : [...checked, item],
+      };
+    }));
   };
 
   const toggleRecording = async () => {
@@ -312,8 +341,18 @@ export default function Assistant({
   }, [request?.nonce]);
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [messages, busy]);
+    const body = bodyRef.current;
+    if (!body) return;
+    const lastBlock = latestPresentation.current;
+    if (lastBlock && !busy) {
+      if (!followTail.current) return;
+      const top = lastBlock.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop;
+      body.scrollTop = Math.min(body.scrollHeight - body.clientHeight, top - 12);
+      return;
+    }
+    const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
+    endRef.current?.scrollIntoView({ behavior, block: 'end' });
+  }, [messages.length, busy, sessionId.current]);
 
   useEffect(() => {
     if (draftReply && followTail.current) endRef.current?.scrollIntoView({ block: 'end', behavior: 'instant' });
@@ -491,7 +530,7 @@ export default function Assistant({
           )}
         </header>
 
-        <div className='asst-body' aria-live='polite' onScroll={event => {
+        <div ref={bodyRef} className='asst-body' aria-live='polite' onScroll={event => {
           const body = event.currentTarget;
           followTail.current = body.scrollHeight - body.scrollTop - body.clientHeight < 90;
         }}>
@@ -534,14 +573,27 @@ export default function Assistant({
               );
             }
             const { resp } = msg;
+            const presentation = page && !resp.refusal && (resp.citations.length > 0 ||
+              (resp.source === 'clarify' && resp.presentation?.kind === 'options' && resp.presentation.intent === 'clarify'))
+              ? resp.presentation : null;
             const suggested = (resp.refusal ? [] : resp.suggested_services)
+              .filter(id => !presentation ? true : presentation.kind === 'options'
+                ? !presentation.options.some(option => option.service_id === id)
+                : id !== presentation.service_id)
               .map((id) => serviceList.find((s) => s.id === id))
               .filter((s) => s !== undefined);
             return (
-              <div key={`${sessionId.current}-${index}`} className={`msg msg-bot ${resp.refusal ? 'msg-refusal' : ''}`}>
+              <div key={`${sessionId.current}-${index}`} ref={presentation && index === messages.length - 1 ? latestPresentation : undefined}
+                className={`msg msg-bot ${resp.refusal ? 'msg-refusal' : ''}`}>
                 {!page && resp.refusal && <span className='msg-flag'>{t('refusal')}</span>}
-                {page ? <div className='msg-text veda-prose'>
-                  <Suspense fallback={<p>{resp.answer}</p>}><VedaAnswer text={resp.answer} /></Suspense>
+                {presentation ? <ChatPresentation presentation={presentation} be={lang === 'be'} checked={msg.checked ?? []}
+                  onCheck={item => toggleDocument(index, item)} onOption={chooseOption}
+                  actionsDisabled={busy || recording || transcribing} />
+                : page ? <div className='msg-text veda-prose'>
+                  <Suspense fallback={<p>{resp.answer}</p>}>
+                    <VedaAnswer text={resp.answer} adaptive={!resp.refusal && resp.source === 'corpus' && resp.citations.length > 0}
+                      be={lang === 'be'} />
+                  </Suspense>
                 </div> : <p className='msg-text'>{resp.answer}</p>}
                 {!page && <button className='link-btn' type='button' onClick={() => speak(resp.answer, lang)}>
                   <Icon name='speaker' size={kiosk ? 28 : 20} /> {u('a_speak')}
@@ -575,7 +627,24 @@ export default function Assistant({
                     })}
                   </details>
                 )}
-                {suggested.length > 0 && (
+                {page && !presentation && resp.citations.length > 0 && suggested.length > 0 && (
+                  <ul className="chat-options">
+                    {suggested.filter(service => !resp.context_services?.length || resp.context_services.includes(service.id))
+                      .map(service => <li key={service.id}>
+                        <a className="chat-option-link" href={`#/service/${encodeURIComponent(service.id)}`}>
+                          <Icon name="doc" size={18} /><span>{service.title}</span>
+                        </a>
+                        <button type="button" className="chat-choice" aria-disabled={busy || recording || transcribing}
+                          onClick={() => chooseOption({
+                            service_id: service.id, title: service.title,
+                            question: `Дай план по услуге «${service.title}».`,
+                          })}>
+                          {lang === 'be' ? 'План дзеянняў' : 'План действий'}<Icon name="arrow" size={15} />
+                        </button>
+                      </li>)}
+                  </ul>
+                )}
+                {suggested.length > 0 && (!page || presentation || !resp.citations.length) && (
                   <div className='suggested'>
                     <h3>{t('suggested')}</h3>
                     <ul>

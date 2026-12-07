@@ -161,6 +161,101 @@ def test_documents_question_without_service_asks_to_clarify(env) -> None:
     assert "Уточните" in response.answer
 
 
+def test_rich_documents_clarifies_before_opening_a_scoped_checklist(env) -> None:
+    from app.chat.router import ServiceRouter
+    from app.models.schemas import ChatChecklist, ChatOptions
+
+    settings, store = env
+    birth = _service("birth", "Регистрация рождения", checklist=["заявление"], point="a_p1")
+    marriage = _service(
+        "marriage", "Регистрация заключения брака",
+        checklist=["совместное заявление", "паспорта"], point="a_p1",
+    )
+    orch = Orchestrator(settings, store, FakeLlm(), router=ServiceRouter([birth, marriage]))
+    request = ChatRequest(message="какие документы нужны для регистрации брака", rich_ui=True)
+
+    clarify = orch.answer(request)
+    assert clarify.source == "clarify"
+    assert isinstance(clarify.presentation, ChatOptions)
+    assert clarify.citations == []
+    option = next(option for option in clarify.presentation.options if option.service_id == marriage.id)
+
+    selected = orch.answer(ChatRequest(message=option.question, service_id=option.service_id, rich_ui=True))
+    assert isinstance(selected.presentation, ChatChecklist)
+    assert selected.presentation.items == ["совместное заявление", "паспорта"]
+    assert selected.citations[0].chunk_id == "a_p1"
+
+    plain = orch.answer(ChatRequest(message=option.question, service_id=option.service_id))
+    assert plain.presentation is None
+    assert plain.answer == selected.answer
+
+
+def test_rich_plan_uses_the_service_from_the_previous_answer(env) -> None:
+    from app.chat.router import ServiceRouter
+    from app.models.schemas import ChatPlan
+
+    settings, store = env
+    marriage = _service(
+        "p5-2-registraciya-zaklyucheniya-braka", "Регистрация заключения брака",
+        checklist=["совместное заявление", "паспорта"], authority="орган загса", point="a_p1",
+    )
+    llm = FakeLlm()
+    orch = Orchestrator(settings, store, llm, router=ServiceRouter([marriage]))
+    lookup = orch.answer(ChatRequest(
+        message="какие документы нужны для регистрации брака", session_id="marriage", rich_ui=True,
+    ))
+    assert lookup.context_services == [marriage.id]
+
+    for session, context in [("marriage", []), ("restored-chat", lookup.context_services)]:
+        plan = orch.answer(ChatRequest(
+            message="вот мне надо типа план по ней", session_id=session, rich_ui=True, context_services=context,
+        ))
+        assert isinstance(plan.presentation, ChatPlan)
+        assert plan.presentation.service_id == marriage.id
+        assert plan.presentation.items == ["совместное заявление", "паспорта"]
+        assert plan.presentation.authority == "орган загса"
+        assert [citation.chunk_id for citation in plan.citations] == ["a_p1"]
+    assert llm.chat_calls == []
+
+
+def test_rich_plan_asks_with_buttons_if_several_services_were_suggested(env) -> None:
+    from app.chat.router import ServiceRouter
+    from app.models.schemas import ChatOptions, ChatPlan
+
+    settings, store = env
+    one = _service("one", "Первая услуга", checklist=["заявление"], point="a_p1")
+    two = _service("two", "Вторая услуга", checklist=["паспорт"], point="a_p2")
+    orch = Orchestrator(settings, store, FakeLlm(), router=ServiceRouter([one, two]))
+    response = orch.answer(ChatRequest(
+        message="а план по ней?", context_services=[one.id, two.id], rich_ui=True,
+    ))
+    assert response.source == "clarify"
+    assert isinstance(response.presentation, ChatOptions)
+    assert [option.service_id for option in response.presentation.options] == [one.id, two.id]
+
+    choice = response.presentation.options[1]
+    plan = orch.answer(ChatRequest(message=choice.question, service_id=choice.service_id, rich_ui=True))
+    assert isinstance(plan.presentation, ChatPlan)
+    assert plan.presentation.service_id == two.id
+
+
+def test_colloquial_marriage_request_offers_a_plan_without_model(env) -> None:
+    from app.chat.router import ServiceRouter
+    from app.models.schemas import ChatPlan
+
+    settings, store = env
+    marriage = _service(
+        "p5-2-registraciya-zaklyucheniya-braka", "Регистрация заключения брака",
+        checklist=["совместное заявление"], point="a_p1",
+    )
+    llm = FakeLlm()
+    orch = Orchestrator(settings, store, llm, router=ServiceRouter([marriage]))
+    reply = orch.answer(ChatRequest(message="мы с девушкой хотим расписаться", rich_ui=True))
+    assert isinstance(reply.presentation, ChatPlan)
+    assert reply.presentation.service_id == marriage.id
+    assert llm.chat_calls == []
+
+
 def test_checklist_answer_disabled_falls_back(env) -> None:
     """Флаг выключен — работает обычный путь, ответ не ломается."""
     from app.chat.router import ServiceRouter

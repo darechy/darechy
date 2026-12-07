@@ -75,6 +75,44 @@ class ChatRequest(BaseModel):
     service_id: str | None = None
     effort: Literal["quick", "standard", "deep"] = "standard"
     top_k: int = Field(default=6, ge=1, le=20)
+    rich_ui: bool = False
+    context_services: list[str] = Field(default_factory=list, max_length=5)
+
+
+class ChatChecklist(BaseModel):
+    kind: Literal["checklist"] = "checklist"
+    service_id: str
+    title: str
+    items: list[str] = Field(min_length=2)
+    authority: str = ""
+    cost: str = ""
+
+
+class ChatOption(BaseModel):
+    service_id: str
+    title: str
+    question: str
+    plan_question: str | None = None
+
+
+class ChatOptions(BaseModel):
+    kind: Literal["options"] = "options"
+    intent: Literal["clarify", "services"]
+    intro: str
+    options: list[ChatOption] = Field(min_length=2, max_length=5)
+
+
+class ChatPlan(BaseModel):
+    kind: Literal["plan"] = "plan"
+    service_id: str
+    title: str
+    items: list[str]
+    authority: str = ""
+    deadline: str = ""
+    cost: str = ""
+
+
+ChatPresentation = ChatChecklist | ChatOptions | ChatPlan
 
 
 class ChatResponse(BaseModel):
@@ -87,6 +125,8 @@ class ChatResponse(BaseModel):
     # "corpus" — сгенерирован по корпусу, "extractive" — дословный фрагмент
     # без модели, "refusal" — честный отказ. Портал помечает выученные ответы.
     source: str = "corpus"
+    presentation: ChatPresentation | None = Field(default=None, discriminator="kind")
+    context_services: list[str] = Field(default_factory=list)
 
 
 class RefusalDetail(BaseModel):
