@@ -256,6 +256,25 @@ def test_colloquial_marriage_request_offers_a_plan_without_model(env) -> None:
     assert llm.chat_calls == []
 
 
+@pytest.mark.parametrize("message", [
+    "напиши скрипт на python",
+    "пожалуйста, можешь написать мне программу на python?",
+    "сделай код для пособия",
+    "напішы праграму",
+])
+def test_code_request_after_service_does_not_reuse_previous_plan(env, message) -> None:
+    settings, store = env
+    llm = FakeLlm(chat_script=["CHAT: print('пособие')"])
+    orch = Orchestrator(settings, store, llm)
+    orch.sessions.append_exchange("session", "как оформить пособие", "план оформления пособия")
+    response = orch.answer(ChatRequest(message=message, session_id="session", rich_ui=True))
+    assert response.refusal
+    assert response.presentation is None
+    assert not response.citations
+    assert "Скрипты и программы я не пишу" in response.answer
+    assert llm.chat_calls == []
+
+
 def test_checklist_answer_disabled_falls_back(env) -> None:
     """Флаг выключен — работает обычный путь, ответ не ломается."""
     from app.chat.router import ServiceRouter

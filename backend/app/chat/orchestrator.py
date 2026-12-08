@@ -58,6 +58,11 @@ _DOC_INTENT_TOKENS = {
     "заявление", "свидетельство", "копия", "копии",
 }
 _DOCUMENT_REQUIREMENT = re.compile(r"\b(?:нужн\w*|обязательн\w*|потребу\w*)\s+ли\b", re.IGNORECASE)
+_CODE_REQUEST = re.compile(
+    r"\b(?:напиши|напишіть|напішы|напишите|написать|сделай|зробi|зрабі|создай|"
+    r"сгенерируй|составь|покажи)\b.{0,80}\b(?:скрипт\w*|код\w*|программ\w*|"
+    r"праграм\w*|функци\w*|функцы\w*)\b", re.IGNORECASE,
+)
 _PLAN_REQUEST = re.compile(
     r"\b(?:план\b|пашагов\w*|пошагов\w*|по шагам|па кроках|с чего начать|з чаго пачаць|"
     r"(?:что|чё|че|што) (?:мне |нам |теперь )?(?:делать|рабіць|дальше|далей)|"
@@ -358,6 +363,10 @@ class Orchestrator:
     def answer(self, request: ChatRequest) -> ChatResponse:
         started = time.perf_counter()
         message = request.message.casefold()
+        if _CODE_REQUEST.search(message):
+            answer = "Скрипты и программы я не пишу. Могу помочь разобраться с госуслугами."
+            self._remember(request, answer)
+            return self._done(answer, [], refusal=True, started=started)
         distress = bool(re.search(
             r"\b(?:умер(?:ла|ли)?|погиб\w*|скончал\w*|сдох\w*|"
             r"потерял\w*|уволили|развод\w*|страшно|одиноко|"
@@ -688,9 +697,6 @@ class Orchestrator:
     def _answer(self, request: ChatRequest) -> ChatResponse:
         started = time.perf_counter()
         message = re.sub(r"[\s!?.,]+", " ", request.message.casefold()).strip()
-        if re.match(r"^(?:(?:можешь|пожалуйста) )?(?:напиши|сделай|создай|сгенерируй|написать) (?:мне )?(?:скрипт|код|программу)\b", message):
-            return self._done("Скрипты и программы я не пишу. Могу помочь разобраться с госуслугами.",
-                              [], refusal=True, started=started)
         if not request.service_id and re.fullmatch(
             r"(?:я )?(?:хочу |хотим |как )?оформить пособие на реб[её]нка", message
         ):
