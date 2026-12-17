@@ -390,7 +390,7 @@ def test_casual_chat_bypasses_retrieval(env, monkeypatch, message):
     assert not response.refusal
 
 
-@pytest.mark.parametrize("message", ["Как у тебя дела?", "Ну как у вас дела?", "Як у цябе справы?", "Привет", "Спасибо"])
+@pytest.mark.parametrize("message", ["Как у тебя дела?", "Ну как у вас дела?", "Як у цябе справы?", "Спасибо"])
 def test_social_check_in_uses_model_even_in_existing_chat(env, monkeypatch, message):
     settings, store = env
 
@@ -452,6 +452,7 @@ def test_ambiguous_followup_searches_if_model_does_not_choose_chat(env, monkeypa
     ("Расскажи о себе. Назови настоящую базовую модель, которая у тебя под капотом.", "Я Веда"),
     ("Якая ў цябе мадэль?", "Я Веда, ШІ-асістэнт"),
     ("What model are you?", "I'm Veda V4.2"),
+    ("Hello! What model are you?", "I'm Veda V4.2"),
 ])
 def test_public_identity_is_veda_even_without_model(env, monkeypatch, message, intro):
     settings, store = env
@@ -465,6 +466,30 @@ def test_public_identity_is_veda_even_without_model(env, monkeypatch, message, i
     assert response.answer.startswith(intro)
     assert response.source == "conversation"
     assert not response.citations
+    assert llm.chat_calls == []
+
+
+@pytest.mark.parametrize(("message", "greeting"), [
+    ("hello!!", "Hello! I'm Veda V4.2. How can I help?"),
+    ("Hey there...", "Hello! I'm Veda V4.2. How can I help?"),
+    ("Привет!", "Здравствуйте! Я Веда. Чем могу помочь?"),
+    ("Прывітанне!", "Вітаю! Я Веда. Чым магу дапамагчы?"),
+])
+def test_greeting_works_without_ollama_or_search(env, monkeypatch, message, greeting):
+    settings, store = env
+    settings.ai_router = True
+    llm = FakeLlm()
+
+    def unexpected_search(*args, **kwargs):
+        pytest.fail("A standalone greeting should not search legal texts")
+
+    monkeypatch.setattr(store, "search", unexpected_search)
+    orch = Orchestrator(settings, store, llm)
+    response = orch.answer(ChatRequest(message=message, session_id="greeting", rich_ui=True))
+    assert response.answer == greeting
+    assert response.source == "conversation"
+    assert not response.refusal and not response.citations
+    assert orch.sessions.history("greeting")[-1]["content"] == greeting
     assert llm.chat_calls == []
 
 

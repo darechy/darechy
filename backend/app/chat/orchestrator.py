@@ -147,6 +147,20 @@ _VEDA_PERSONA = (
     "Представляйся как Веда, а в англоязычных ответах используй имя Veda V4.2. Рассказывай о своей роли. "
     "Оставляй внутренние названия и версии языковых моделей за пределами ответа. "
 )
+_GREETINGS = {
+    **dict.fromkeys(
+        ("привет", "здравствуйте", "добрый день", "доброе утро", "добрый вечер"),
+        "Здравствуйте! Я Веда. Чем могу помочь?",
+    ),
+    **dict.fromkeys(
+        ("прывітанне", "вітаю", "добры дзень", "дабрыдзень", "добрай раніцы", "добры вечар"),
+        "Вітаю! Я Веда. Чым магу дапамагчы?",
+    ),
+    **dict.fromkeys(
+        ("hello", "hi", "hey", "hello there", "hey there", "good morning", "good afternoon", "good evening"),
+        "Hello! I'm Veda V4.2. How can I help?",
+    ),
+}
 _IDENTITY_QUESTIONS = (
     (
         re.compile(
@@ -396,10 +410,11 @@ class Orchestrator:
     def answer(self, request: ChatRequest) -> ChatResponse:
         started = time.perf_counter()
         message = request.message.casefold()
-        identity = self._public_identity(message)
-        if identity:
-            self._remember(request, identity)
-            return self._done(identity, [], started=started, source="conversation")
+        greeting = _GREETINGS.get(re.sub(r"[\s!?.,…]+", " ", message).strip())
+        public_reply = greeting or self._public_identity(message)
+        if public_reply:
+            self._remember(request, public_reply)
+            return self._done(public_reply, [], started=started, source="conversation")
         if _CODE_REQUEST.search(message):
             answer = "Скрипты и программы я не пишу. Могу помочь разобраться с госуслугами."
             self._remember(request, answer)
@@ -721,8 +736,7 @@ class Orchestrator:
     def _is_social(request: ChatRequest) -> bool:
         message = re.sub(r"[\s!?.,]+", " ", request.message.casefold()).strip()
         return message in {
-            "привет", "здравствуйте", "добрый день", "добрый вечер", "доброе утро",
-            "прывітанне", "спасибо", "благодарю", "дзякуй", "что ты умеешь",
+            "спасибо", "благодарю", "дзякуй", "что ты умеешь",
             "чем можешь помочь", "помощь", "як справы", "як у цябе справы",
             "як у вас справы", "як ты", "як вы",
         } or bool(re.fullmatch(
@@ -733,7 +747,7 @@ class Orchestrator:
 
     @staticmethod
     def _public_identity(message: str) -> str | None:
-        question = re.sub(r"^(?:привет|ну|слушай|скажи|прывітанне|hey)[\s,!.]+", "", message.strip())
+        question = re.sub(r"^(?:привет|ну|слушай|скажи|прывітанне|hello|hi|hey)[\s,!.]+", "", message.strip())
         clauses = [
             re.sub(r"[\s,:]+", " ", clause).strip()
             for clause in re.split(r"[!?….]+", question)
