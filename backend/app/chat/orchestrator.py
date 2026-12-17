@@ -13,7 +13,7 @@ import re
 import time
 from typing import TYPE_CHECKING
 
-from app.chat.router import ServiceRouter
+from app.chat.router import ServiceRoute, ServiceRouter
 from app.chat.sessions import SessionMemory
 from app.core.config import Settings
 from app.llm.client import LlmClient
@@ -405,13 +405,16 @@ class Orchestrator:
             conversation = self._conversation(request, started, needs_support)
             if conversation is not None:
                 return conversation
-        if not official and not _OUTSIDE_SCOPE.search(message):
+        consider_conversation = not official and not _OUTSIDE_SCOPE.search(message)
+        if consider_conversation and not self.settings.ai_router:
             conversation = self._conversation(request, started, decide_search=True)
             if conversation is not None:
                 return conversation
         response = self._contextual_action(request, started, plan_requested) if request.rich_ui else None
         if response is None:
-            response = self._answer(request)
+            response = self._answer(
+                request, consider_conversation=bool(consider_conversation and self.settings.ai_router),
+            )
         if response.refusal and response.answer == REFUSAL_TEMPLATE:
             response = self._phrase_refusal(request, response, started)
         if needs_support:
@@ -475,15 +478,16 @@ class Orchestrator:
             )
         ]
         aliases = [service_id for pattern, service_id in _SERVICE_ALIASES if pattern.search(message)]
-        if docs and not plan_requested and not previous and not request.service_id:
-            return None
+        if docs and not plan_requested and not request.service_id:
+            if not previous or (self.settings.ai_router and not (aliases or named)):
+                return None
         explicit_choice = request.service_id and message.startswith((
             "дай план по услуге «", "покажи чек-лист документов для услуги «",
         ))
         scoped = [request.service_id] if request.service_id else previous
         candidates = scoped if explicit_choice else (aliases or named or scoped)
         if not candidates and plan_requested:
-            candidates, _ = self._route(message)
+            candidates = self._route(message).ids
         ids = list(dict.fromkeys(service_id for service_id in candidates if service_id in services))[:5]
         if not ids and not plan_requested:
             return None
@@ -701,7 +705,7 @@ class Orchestrator:
             message,
         ))
 
-    def _answer(self, request: ChatRequest) -> ChatResponse:
+    def _answer(self, request: ChatRequest, *, consider_conversation: bool = False) -> ChatResponse:
         started = time.perf_counter()
         message = re.sub(r"[\s!?.,]+", " ", request.message.casefold()).strip()
         if not request.service_id and re.fullmatch(
@@ -786,17 +790,38 @@ class Orchestrator:
         # и скоупу поиска.
         requested_checklist = request.rich_ui and request.service_id and "чек-лист" in message
         route_started = time.perf_counter()
-        routed, routed_by = ([request.service_id], "context") if requested_checklist else self._route(query)
+        last_user = next((turn["content"] for turn in reversed(history) if turn["role"] == "user"), "")
+        previous_question = last_user
+        if not previous_question and request.context_services:
+            services = self._services()
+            previous_question = ", ".join(
+                services[service_id].title for service_id in request.context_services if service_id in services
+            )
+        route = (
+            ServiceRoute([request.service_id], "context", documents=True)
+            if requested_checklist
+            else self._route(request.message if self.settings.ai_router else query, previous_question=previous_question)
+        )
+        routed, routed_by = route.ids, route.source
         route_ms = int((time.perf_counter() - route_started) * 1000)
+        if consider_conversation and not routed and not route.documents:
+            conversation = self._conversation(request, started, decide_search=True)
+            if conversation is not None:
+                return conversation
         if not request.service_id and _SUPPORT_REQUEST.search(message):
             if _EARLY_REGISTRATION.search(message) and re.search(r"\bбеременн\w*\b", message):
                 routed = ["posobie-12-nedel"]
             elif re.search(r"\bза перв\w+ реб[её]н\w*\b", message):
                 routed = ["posobie-rozhdenie"]
         suggested = routed
+        scoped_ids = [request.service_id] if request.service_id else []
+        if not scoped_ids and routed_by == "llm" and len(routed) == 1:
+            scoped_ids = routed
+            if (service := self._services().get(routed[0])) is not None:
+                query = f"{query} {service.title}"
         prefer_ids = (
-            self.router.scope_chunk_ids([request.service_id])
-            if self.router and self.settings.service_scoping and request.service_id
+            self.router.scope_chunk_ids(scoped_ids)
+            if self.router and self.settings.service_scoping and scoped_ids
             else set()
         )
 
@@ -823,7 +848,7 @@ class Orchestrator:
         # регистрации брака» модель отдала одну строку из списка вместо всего
         # перечня документов.
         if not requested_checklist:
-            documents_answer = self._documents_answer(request, routed)
+            documents_answer = self._documents_answer(request, routed, document_intent=route.documents)
         if documents_answer is not None:
             self._remember(request, documents_answer.answer)
             documents_answer.suggested_services = [request.service_id] if request.service_id else suggested
@@ -832,7 +857,7 @@ class Orchestrator:
 
         # Интент «какие документы» без распознанной услуги: уточняем, а не
         # угадываем. Иначе ответ будет не про тот документ, который спросили.
-        if self._needs_clarification(request, routed, history):
+        if self._needs_clarification(request, routed, history, document_intent=route.documents):
             services = self._services()
             options = [
                 service_id for service_id in ("p5-1-registraciya-rozhdeniya", "p5-2-registraciya-zaklyucheniya-braka",
@@ -854,7 +879,7 @@ class Orchestrator:
 
         # Для однозначных вопросов о конкретной норме выводим весь пункт:
         # сокращение может потерять исключения, условия или часть ставок.
-        if not history and not prefer_ids and (_BENEFIT.search(request.message) or _SUPPORT_REQUEST.search(request.message)):
+        if not history and not request.service_id and (_BENEFIT.search(request.message) or _SUPPORT_REQUEST.search(request.message)):
             point = self._direct_benefit_point(request.message)
             hit = self.store.get(f"{_BENEFIT_ACT}_{point}") if point else None
             if hit is not None:
@@ -870,15 +895,8 @@ class Orchestrator:
             query += " основные положения назначение и выплата государственных пособий"
         elif _BENEFIT.search(query) and _CARE_ELIGIBILITY.search(query):
             query += " право на пособие по уходу за ребенком в возрасте до 3 лет"
-        if history:
-            last_user = next(
-                (turn["content"] for turn in reversed(history) if turn["role"] == "user"),
-                "",
-            )
-            if last_user and request.message.lower().startswith(
-                ("а ", "и ", "а какие", "а что", "а где", "а когда", "а сколько")
-            ):
-                query = f"{last_user} {query}"
+        if last_user and request.message.lower().startswith(("а ", "и ")):
+            query = f"{last_user} {query}"
 
         # Guardrail №1: нет релевантных чанков → отказ. Порог применяется
         # к сырым скорам плеч внутри store.search (RRF-скор — ранговый).
@@ -1008,11 +1026,13 @@ class Orchestrator:
             return "st-10_п-1"
         return None
 
-    def _documents_answer(self, request: ChatRequest, routed: list[str]) -> ChatResponse | None:
+    def _documents_answer(
+        self, request: ChatRequest, routed: list[str], *, document_intent: bool = False,
+    ) -> ChatResponse | None:
         """Собирает ответ про документы из карточки услуги. None — не наш случай."""
         if not (request.service_id or routed) or self.router is None or not self.settings.checklist_answers:
             return None
-        if not (set(tokenize(request.message)) & _DOC_INTENT_TOKENS) and not re.search(
+        if not document_intent and not (set(tokenize(request.message)) & _DOC_INTENT_TOKENS) and not re.search(
             r"\b(?:из|чек-лист) документ\w+\b", request.message, re.IGNORECASE
         ):
             return None
@@ -1024,7 +1044,7 @@ class Orchestrator:
         if service is None or not service.checklist:
             return None
 
-        if request.rich_ui and not request.service_id and len(routed) > 1:
+        if (request.rich_ui or document_intent) and not request.service_id and len(routed) > 1:
             matches = [
                 candidate for service_id in routed
                 if (candidate := services.get(service_id)) is not None
@@ -1036,10 +1056,13 @@ class Orchestrator:
             if len(exact) == 1:
                 service = exact[0]
             elif len(matches) >= 2:
-                return self._service_question(
+                response = self._service_question(
                     services, [candidate.id for candidate in matches],
                     "Для какой услуги нужен список документов?", time.perf_counter(),
                 )
+                if not request.rich_ui:
+                    response.presentation = None
+                return response
 
         items = "\n".join(f"• {item.item}" for item in service.checklist)
         authority_line = f"Куда обращаться: {service.authority}.\n" if service.authority else ""
@@ -1088,7 +1111,8 @@ class Orchestrator:
         return "; ".join(titles) if titles else "государственные пособия семьям с детьми"
 
     def _needs_clarification(
-        self, request: ChatRequest, routed: list[str], history: list[dict] | None = None
+        self, request: ChatRequest, routed: list[str], history: list[dict] | None = None,
+        *, document_intent: bool = False,
     ) -> bool:
         """Просим уточнить услугу, если спрашивают про документы без привязки.
 
@@ -1098,7 +1122,7 @@ class Orchestrator:
         """
         if routed:
             return False
-        if history:
+        if history and not document_intent:
             return False
         if self.settings and not getattr(self.settings, "clarify_doc_intent", True):
             return False
@@ -1107,22 +1131,21 @@ class Orchestrator:
         ):
             return False  # выученный ответ знает, о чём речь
         tokens = set(tokenize(request.message))
-        return bool(tokens & _DOC_INTENT_TOKENS)
+        return document_intent or bool(tokens & _DOC_INTENT_TOKENS)
 
-    def _route(self, message: str) -> tuple[list[str], str]:
+    def _route(self, message: str, *, previous_question: str = "") -> ServiceRoute:
         """Маршрут услуги и кто решил. Нет роутера — пустой маршрут."""
         if self.router is None:
-            return [], "none"
-        if set(tokenize(message)) & _DOC_INTENT_TOKENS:
+            return ServiceRoute([], "none")
+        documents = bool(set(tokenize(message)) & _DOC_INTENT_TOKENS)
+        if documents:
             for pattern, service_id in _SERVICE_ALIASES:
                 if pattern.search(message) and service_id in self._services():
-                    return [service_id], "rules"
+                    return ServiceRoute([service_id], "rules", documents=True)
         route_with_ai = getattr(self.router, "route_with_ai", None)
-        if route_with_ai is None:  # роутер-двойка в тестах без ИИ
-            return self.router.route(message), "rules"
-        if not self.settings.ai_router:
-            return self.router.route(message), "rules"
-        return route_with_ai(message)
+        if self.settings.ai_router and route_with_ai is not None:
+            return route_with_ai(message, documents=documents, previous_question=previous_question)
+        return ServiceRoute(self.router.route(message), "rules")
 
     def _taught_answer(
         self, request: ChatRequest, routed: list[str] | None = None

@@ -265,6 +265,38 @@ def test_colloquial_marriage_documents_use_cited_checklist(env, message, rich_ui
     assert llm.chat_calls == []
 
 
+def test_semantic_routing_opens_checklist_for_a_paraphrase(env) -> None:
+    from app.chat.router import ServiceRouter
+
+    settings, store = env
+    settings.ai_router = True
+    services = [
+        _service("birth", "Регистрация рождения", checklist=["заявление"], point="a_p1"),
+        _service("marriage", "Регистрация заключения брака", checklist=["заявление", "паспорта"], point="a_p2"),
+    ]
+    llm = FakeLlm(chat_script=['["documents", 2]'])
+    orch = Orchestrator(settings, store, llm, router=ServiceRouter(services, llm=llm))
+    response = orch.answer(ChatRequest(message="скоро свадьба, что взять с собой?", rich_ui=True))
+    assert response.source == "checklist"
+    assert response.presentation.service_id == "marriage"
+    assert response.citations[0].chunk_id == "a_p2"
+    assert len(llm.chat_calls) == 1
+
+
+def test_semantic_routing_can_ask_for_missing_service(env) -> None:
+    from app.chat.router import ServiceRouter
+
+    settings, store = env
+    settings.ai_router = True
+    service = _service("birth", "Регистрация рождения", checklist=["заявление"], point="a_p1")
+    llm = FakeLlm(chat_script=['["documents"]'])
+    orch = Orchestrator(settings, store, llm, router=ServiceRouter([service], llm=llm))
+    response = orch.answer(ChatRequest(message="а что мне с собой захватить?"))
+    assert response.source == "clarify"
+    assert not response.citations
+    assert len(llm.chat_calls) == 1
+
+
 def test_colloquial_marriage_request_offers_a_plan_without_model(env) -> None:
     from app.chat.router import ServiceRouter
     from app.models.schemas import ChatPlan

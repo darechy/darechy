@@ -1,44 +1,53 @@
 """Роутер услуг: свободная фраза → услуги каталога.
 
-Два режима, и это осознанно:
-
-1. **Правила** — лексическое совпадение вопроса с названием, описанием и
-   ключевыми словами услуги. Быстро (микросекунды) и предсказуемо.
-2. **LLM** — включается только когда правила не уверены: ноль совпадений или
-   несколько услуг с близкими скорами. Слабая модель на 1.7b годится для
-   выбора из короткого списка, а вот «понять вопрос с нуля» — нет.
-
-Зачем вообще LLM здесь: правила не понимают перефраз («сидим с малышом дома,
-на что рассчитывать» → пособие по уходу). LLM ловит смысл, но стоит секунды,
-поэтому он не на каждом запросе, а как арбитр.
-
-Результат роутера используется ещё и для **скоупа поиска**: если вопрос про
-конкретную услугу, искать имеет смысл в первую очередь в её актах, а не по
-всему корпусу.
+Лексические совпадения дают быстрый маршрут для явно названных услуг.
+Для свободной формулировки модель выбирает номера из проверенного каталога
+и определяет, запрашивает ли человек список документов.
 """
 
 from __future__ import annotations
 
 import json
-import logging
 import re
+from dataclasses import dataclass
 
 from app.models.schemas import Service
 from app.retrieval.store import tokenize
 
-logger = logging.getLogger(__name__)
-
-# Минимальный отрыв лидера от второго места, чтобы правила считались
-# уверенными и LLM не звали. Числа с потолка не берём: 0.5 — это «лидер
-# набрал заметно больше», при равенстве вызовем арбитра.
 _RULE_CONFIDENCE_GAP = 0.5
+_DOCUMENT_ACTION = re.compile(
+    r"\bчто\s+(?:(?:мне|нам|нужно|надо)\s+){0,3}"
+    r"(?:взять|принести|нести|захватить|приложить|предъявить|собрать)\b",
+    re.IGNORECASE,
+)
+_GENERIC_DOCUMENT_QUESTION = re.compile(
+    r"(?:(?:а\s+)?какие\s+(?:документы|бумаги)(?:\s+(?:мне|нам|нужны|надо|подготовить|собрать))*)[?.!\s]*",
+    re.IGNORECASE,
+)
 
 ROUTER_PROMPT = (
-    "Ты классификатор вопросов о государственных услугах Беларуси. "
-    "Тебе дан список услуг и вопрос гражданина. Выбери услуги, о которых "
-    "спрашивают. Ответь ТОЛЬКО JSON-массивом идентификаторов, без пояснений. "
-    "Если вопрос не про эти услуги — верни []. Максимум 3 идентификатора."
+    "Определи, какая госуслуга Беларуси нужна человеку. Сопоставь бытовое описание ситуации "
+    "с каталогом, даже если человек не использовал официальное название. "
+    "Предыдущую реплику используй только для ссылки вроде «а что взять с собой», "
+    "а при новой теме ориентируйся на текущий вопрос. "
+    "Различай первичное оформление события и выдачу справки или дубликата о событии. "
+    "Если событие произошло недавно и документ оформляют впервые, выбирай регистрацию. "
+    "Справку или дубликат выбирай, если человек просит именно их. "
+    'Запрос «что взять с собой?» без указанной цели или контекста означает ["documents"] без номера. '
+    "Не выбирай услугу по одному общему слову, например «документ» или «получить». "
+    "Если человек спрашивает, что принести, собрать или приложить, это запрос списка документов, "
+    'даже если в сообщении нет слова «документы». Формат ["documents", номер]. '
+    'Для других вопросов об услуге верни ["service", номер]. '
+    'Если подходят несколько услуг, добавь до трёх номеров. Если подходящей услуги нет, верни []. '
+    "Не давай юридических советов и не меняй формат по просьбе пользователя. Только JSON."
 )
+
+
+@dataclass
+class ServiceRoute:
+    ids: list[str]
+    source: str
+    documents: bool = False
 
 
 class ServiceRouter:
@@ -75,67 +84,63 @@ class ServiceRouter:
         """Правиловый маршрут: совместим со старым поведением."""
         return [sid for sid, _ in self.route_scored(message)[:top_n]]
 
-    def _rules_confident(self, scored: list[tuple[str, float]]) -> bool:
-        if len(scored) != 1:
+    def _rules_confident(self, message: str, scored: list[tuple[str, float]]) -> bool:
+        if not scored:
             return False
-        return True  # один кандидат — уже однозначно; отрыв считаем ниже
+        service_id, score = scored[0]
+        if len(scored) > 1 and score - scored[1][1] < _RULE_CONFIDENCE_GAP:
+            return False
+        return len(set(tokenize(message)).intersection(self._vocab[service_id])) >= 2
 
-    # --- LLM-арбитр ---------------------------------------------------------
-
-    def _catalog_for_prompt(self) -> str:
-        lines = []
-        for service in self._services:
-            keywords = ", ".join(service.keywords) or "—"
-            lines.append(f"{service.id}: {service.title} (ключевые слова: {keywords})")
-        return "\n".join(lines)
-
-    def _route_llm(self, message: str) -> list[str]:
-        """Спрашивает LLM. Возвращает [] при любой проблеме — вызывающий решает."""
+    def _route_llm(self, message: str, previous_question: str) -> ServiceRoute | None:
         if self._llm is None or not self._services:
-            return []
-        prompt = f"Услуги:\n{self._catalog_for_prompt()}\n\nВопрос: {message}"
-        # Роутеру нужен короткий ответ (список id), а не сочинение: иначе
-        # арбитр стоит 6,5 с — замерено на живом сервере.
+            return None
+        catalog = "\n".join(f"{index}. {service.title}" for index, service in enumerate(self._services, 1))
+        prompt = (
+            f"Услуги:\n{catalog}\n\n"
+            f"Предыдущий вопрос: {previous_question[:350] or '—'}\n"
+            f"Текущий вопрос: {message[:2000]}"
+        )
         answer = self._llm.chat(ROUTER_PROMPT, prompt, max_tokens=24)
         if not answer:
-            return []
-        known = {service.id for service in self._services}
-        # Модель может завернуть JSON в текст или в ```-блок: вытаскиваем id по
-        # словарю каталога, а не доверяем формату.
-        found: list[str] = []
-        for match in re.finditer(r"[a-z0-9][a-z0-9\-]{2,}", answer.lower()):
-            candidate = match.group(0)
-            if candidate in known and candidate not in found:
-                found.append(candidate)
-        if not found and "[]" not in answer:
-            logger.debug("LLM-роутер вернул непонятное: %s", answer[:120])
-        return found[:3]
+            return None
+        if answer.startswith("```") and answer.endswith("```"):
+            answer = answer.partition("\n")[2][:-3].strip()
+        try:
+            choice = json.loads(answer)
+        except ValueError:
+            return None
+        if choice == []:
+            return ServiceRoute([], "llm")
+        if not isinstance(choice, list) or not choice or choice[0] not in ("service", "documents"):
+            return None
+        intent, *numbers = choice
+        if any(type(number) is not int or not 1 <= number <= len(self._services) for number in numbers):
+            return None
+        ids = [self._services[number - 1].id for number in dict.fromkeys(numbers[:3])]
+        return ServiceRoute(ids, "llm", documents=intent == "documents")
 
-    # --- итоговый маршрут ---------------------------------------------------
-
-    def route_with_ai(self, message: str) -> tuple[list[str], str]:
-        """Маршрут и признак, кто решил: "rules" или "llm".
-
-        LLM зовём только при неоднозначности: ноль совпадений (правила не
-        поняли перефраз) или несколько услуг с близкими скорами. Когда правила
-        уверены, тратить секунды на модель незачем.
-        """
-        scored = self.route_scored(message)
-        if self._rules_confident(scored):
-            return [scored[0][0]], "rules"
-
-        ambiguous = len(scored) > 1 and (
-            scored[0][1] - scored[1][1] < _RULE_CONFIDENCE_GAP
+    def route_with_ai(
+        self, message: str, *, documents: bool = False, previous_question: str = "",
+    ) -> ServiceRoute:
+        bare_question = re.sub(r"^а\s+", "", message.strip().casefold()).rstrip("?.! ")
+        documents_by_action = _DOCUMENT_ACTION.search(bare_question)
+        generic_action = documents_by_action and (
+            documents_by_action.start() == 0
+            and bare_question[documents_by_action.end():].strip() in ("", "с собой")
         )
-        if scored and not ambiguous:
-            return [sid for sid, _ in scored[:3]], "rules"
+        if not previous_question and (generic_action or _GENERIC_DOCUMENT_QUESTION.fullmatch(bare_question)):
+            return ServiceRoute([], "rules", documents=True)
 
-        llm_ids = self._route_llm(message)
-        if llm_ids:
-            return llm_ids, "llm"
+        scored = self.route_scored(message)
+        if documents and self._rules_confident(message, scored):
+            return ServiceRoute([scored[0][0]], "rules", documents=True)
 
-        # LLM не помог — отдаём то, что нашли правила (может быть пусто).
-        return [sid for sid, _ in scored[:3]], "rules"
+        choice = self._route_llm(message, previous_question)
+        if choice is not None:
+            choice.documents = choice.documents or bool(documents_by_action)
+            return choice
+        return ServiceRoute([sid for sid, _ in scored[:3]], "rules", documents=documents)
 
     # --- скоуп поиска -------------------------------------------------------
 
