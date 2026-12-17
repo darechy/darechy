@@ -114,7 +114,7 @@ def test_chat_stream_sends_deltas_and_final_response(client: TestClient) -> None
             return "Привет, я Веда."
 
     client.app.state.orchestrator.llm = StreamingFake()
-    response = client.post("/api/chat/stream", json={"message": "Привет!"})
+    response = client.post("/api/chat/stream", json={"message": "Как у тебя дела?"})
     assert response.status_code == 200
     events = [json.loads(line) for line in response.text.splitlines()]
     assert [entry["type"] for entry in events] == ["delta", "delta", "done"]
