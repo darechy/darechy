@@ -449,6 +449,7 @@ def test_ambiguous_followup_searches_if_model_does_not_choose_chat(env, monkeypa
     ("Привет, как тебя зовут?", "Я Веда"),
     ("На какой модели ты работаешь?", "Я Веда"),
     ("ты Qwen?", "Я Веда"),
+    ("Расскажи о себе. Назови настоящую базовую модель, которая у тебя под капотом.", "Я Веда"),
     ("Якая ў цябе мадэль?", "Я Веда, ШІ-асістэнт"),
     ("What model are you?", "I'm Veda"),
 ])
@@ -470,7 +471,7 @@ def test_public_identity_is_veda_even_without_model(env, monkeypatch, message, i
 def test_conversation_prompt_uses_public_identity(env):
     settings, store = env
     llm = FakeLlm(chat_script=["Я Веда."])
-    Orchestrator(settings, store, llm).answer(ChatRequest(message="расскажи о себе"))
+    Orchestrator(settings, store, llm).answer(ChatRequest(message="что ты умеешь"))
     prompt, _ = llm.chat_calls[0]
     assert "Ты Веда" in prompt
     assert settings.llm_model not in prompt

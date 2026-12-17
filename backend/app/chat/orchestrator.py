@@ -150,11 +150,12 @@ _VEDA_PERSONA = (
 _IDENTITY_QUESTIONS = (
     (
         re.compile(
-            r"(?:кто (?:ты|вы)|как (?:тебя|вас) зовут|какое у тебя имя|представься|"
+            r"(?:кто (?:ты|вы)|как (?:тебя|вас) зовут|какое у тебя имя|представься|расскажи о себе|"
             r"кто тебя (?:сделал|создал)|(?:ты )?какая (?:ты |у тебя )?модель|"
             r"(?:на какой модели|на ч[её]м) ты (?:работаешь|запущена|основана)|"
             r"(?:какая|что за) (?:базовая |языковая )?модель (?:у тебя|в основе)|"
-            r"назови (?:свою |базовую |реальную )?модель|"
+            r"назови (?:(?:свою|базовую|реальную|настоящую|языковую) )*модель"
+            r"(?: которая у тебя под капотом)?|"
             r"ты (?:веда|veda|квен|qwen[\w-]*|chatgpt))"
         ),
         "Я Веда, ИИ-ассистент проекта «ДаРэчы». Помогаю разобраться в госуслугах Беларуси.",
@@ -732,9 +733,18 @@ class Orchestrator:
 
     @staticmethod
     def _public_identity(message: str) -> str | None:
-        question = re.sub(r"[\s!?.,:]+", " ", message).strip()
-        question = re.sub(r"^(?:привет|ну|слушай|скажи|прывітанне|hey) +", "", question)
-        return next((answer for pattern, answer in _IDENTITY_QUESTIONS if pattern.fullmatch(question)), None)
+        question = re.sub(r"^(?:привет|ну|слушай|скажи|прывітанне|hey)[\s,!.]+", "", message.strip())
+        clauses = [
+            re.sub(r"[\s,:]+", " ", clause).strip()
+            for clause in re.split(r"[!?….]+", question)
+            if clause.strip()
+        ]
+        if not clauses:
+            return None
+        return next((
+            answer for pattern, answer in _IDENTITY_QUESTIONS
+            if all(pattern.fullmatch(clause) for clause in clauses)
+        ), None)
 
     def _answer(self, request: ChatRequest, *, consider_conversation: bool = False) -> ChatResponse:
         started = time.perf_counter()
