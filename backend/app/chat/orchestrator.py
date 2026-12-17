@@ -73,7 +73,13 @@ _BIRTH_SITUATION = re.compile(
     re.IGNORECASE,
 )
 _SERVICE_ALIASES = (
-    (re.compile(r"\b(?:расписатьс[яь]|поженитьс[яь]|ажаніцца|выйти замуж)\b"), "p5-2-registraciya-zaklyucheniya-braka"),
+    (
+        re.compile(
+            r"\b(?:расписатьс[яь]|поженитьс[яь]|женюсь|женитьс[яь]|женимся|"
+            r"поженимся|ажаніцца|выхожу замуж|выйти замуж)\b"
+        ),
+        "p5-2-registraciya-zaklyucheniya-braka",
+    ),
     (re.compile(r"\b(?:сменить|поменять|змяніць)\s+(?:свою\s+)?(?:фамилию|прозвішча)\b"), "p5-8-registraciya-peremeny-familii-sobstven"),
 )
 _CARE_AT_HOME = re.compile(r"\b(?:декрет\w*|дома|сижу|сидим|сидит)\b", re.IGNORECASE)
@@ -377,6 +383,7 @@ class Orchestrator:
         plan_requested = bool(request.rich_ui and (
             _PLAN_REQUEST.search(message) or (
                 re.search(r"\b(?:хочу|хотим|надо|нужно|собираемся|трэба|хачу|як|как)\b", message)
+                and not (set(tokenize(message)) & _DOC_INTENT_TOKENS)
                 and any(pattern.search(message) for pattern, _ in _SERVICE_ALIASES)
             )
         ))
@@ -1106,6 +1113,10 @@ class Orchestrator:
         """Маршрут услуги и кто решил. Нет роутера — пустой маршрут."""
         if self.router is None:
             return [], "none"
+        if set(tokenize(message)) & _DOC_INTENT_TOKENS:
+            for pattern, service_id in _SERVICE_ALIASES:
+                if pattern.search(message) and service_id in self._services():
+                    return [service_id], "rules"
         route_with_ai = getattr(self.router, "route_with_ai", None)
         if route_with_ai is None:  # роутер-двойка в тестах без ИИ
             return self.router.route(message), "rules"
