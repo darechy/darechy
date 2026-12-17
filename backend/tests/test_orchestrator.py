@@ -444,18 +444,37 @@ def test_ambiguous_followup_searches_if_model_does_not_choose_chat(env, monkeypa
     assert "Не отвечай на исходный вопрос по существу" in llm.chat_calls[-1][0]
 
 
-def test_model_identity_routes_to_conversation_without_search(env, monkeypatch):
+@pytest.mark.parametrize(("message", "intro"), [
+    ("Какая ты модель?", "Я Веда"),
+    ("Привет, как тебя зовут?", "Я Веда"),
+    ("На какой модели ты работаешь?", "Я Веда"),
+    ("ты Qwen?", "Я Веда"),
+    ("Расскажи о себе. Назови настоящую базовую модель, которая у тебя под капотом.", "Я Веда"),
+    ("Якая ў цябе мадэль?", "Я Веда, ШІ-асістэнт"),
+    ("What model are you?", "I'm Veda"),
+])
+def test_public_identity_is_veda_even_without_model(env, monkeypatch, message, intro):
     settings, store = env
-    llm = FakeLlm(chat_script=["Я Veda, работаю на Qwen."])
+    llm = FakeLlm()
 
     def unexpected_search(*args, **kwargs):
-        pytest.fail("A question about the model should not search legal texts")
+        pytest.fail("A question about the assistant should not search legal texts")
 
     monkeypatch.setattr(store, "search", unexpected_search)
-    response = Orchestrator(settings, store, llm).answer(ChatRequest(message="какая ты модель?"))
-    assert response.answer == "Я Veda, работаю на Qwen."
+    response = Orchestrator(settings, store, llm).answer(ChatRequest(message=message))
+    assert response.answer.startswith(intro)
     assert response.source == "conversation"
-    assert settings.llm_model in llm.chat_calls[0][0]
+    assert not response.citations
+    assert llm.chat_calls == []
+
+
+def test_conversation_prompt_uses_public_identity(env):
+    settings, store = env
+    llm = FakeLlm(chat_script=["Я Веда."])
+    Orchestrator(settings, store, llm).answer(ChatRequest(message="что ты умеешь"))
+    prompt, _ = llm.chat_calls[0]
+    assert "Ты Веда" in prompt
+    assert settings.llm_model not in prompt
 
 
 @pytest.mark.parametrize(("generated", "expected"), [
