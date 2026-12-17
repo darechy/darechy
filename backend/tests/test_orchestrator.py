@@ -239,6 +239,32 @@ def test_rich_plan_asks_with_buttons_if_several_services_were_suggested(env) -> 
     assert plan.presentation.service_id == two.id
 
 
+@pytest.mark.parametrize("rich_ui", [False, True])
+@pytest.mark.parametrize("message", [
+    "я женюсь какие документы нужны",
+    "мы женимся в следующем месяце, какие документы нужны?",
+    "хочу жениться, какие документы нужны?",
+    "я выхожу замуж, какие документы нужны?",
+])
+def test_colloquial_marriage_documents_use_cited_checklist(env, message, rich_ui) -> None:
+    from app.chat.router import ServiceRouter
+
+    settings, store = env
+    marriage = _service(
+        "p5-2-registraciya-zaklyucheniya-braka", "Регистрация заключения брака",
+        checklist=["совместное заявление", "паспорта"], point="a_p1",
+    )
+    llm = FakeLlm()
+    orch = Orchestrator(settings, store, llm, router=ServiceRouter([marriage]))
+    reply = orch.answer(ChatRequest(message=message, rich_ui=rich_ui))
+    assert reply.source == "checklist"
+    assert reply.suggested_services == [marriage.id]
+    assert "совместное заявление" in reply.answer
+    assert "паспорта" in reply.answer
+    assert [citation.chunk_id for citation in reply.citations] == ["a_p1"]
+    assert llm.chat_calls == []
+
+
 def test_colloquial_marriage_request_offers_a_plan_without_model(env) -> None:
     from app.chat.router import ServiceRouter
     from app.models.schemas import ChatPlan
