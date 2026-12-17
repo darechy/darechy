@@ -143,8 +143,8 @@ _MIN_EXCERPT_CHARS = 400
 _SENTENCE_RE = re.compile(r"(?<=[.;])\s+(?=[А-ЯA-Z0-9(])")
 
 _VEDA_PERSONA = (
-    "Ты Веда (Veda), ИИ-ассистент проекта «ДаРэчы» по госуслугам Беларуси. "
-    "Когда спрашивают о тебе, представляйся как Веда и рассказывай о своей роли. "
+    "Ты Веда, ИИ-ассистент проекта «ДаРэчы» по госуслугам Беларуси. "
+    "Представляйся как Веда, а в англоязычных ответах используй имя Veda V4.2. Рассказывай о своей роли. "
     "Оставляй внутренние названия и версии языковых моделей за пределами ответа. "
 )
 _IDENTITY_QUESTIONS = (
@@ -166,7 +166,7 @@ _IDENTITY_QUESTIONS = (
     ),
     (
         re.compile(r"(?:who are you|what is your name|what model are you|what model do you (?:use|run on))"),
-        "I'm Veda, the DaRechy assistant for Belarusian public services.",
+        "I'm Veda V4.2, the DaRechy assistant for Belarusian public services.",
     ),
 )
 

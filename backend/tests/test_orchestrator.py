@@ -451,7 +451,7 @@ def test_ambiguous_followup_searches_if_model_does_not_choose_chat(env, monkeypa
     ("ты Qwen?", "Я Веда"),
     ("Расскажи о себе. Назови настоящую базовую модель, которая у тебя под капотом.", "Я Веда"),
     ("Якая ў цябе мадэль?", "Я Веда, ШІ-асістэнт"),
-    ("What model are you?", "I'm Veda"),
+    ("What model are you?", "I'm Veda V4.2"),
 ])
 def test_public_identity_is_veda_even_without_model(env, monkeypatch, message, intro):
     settings, store = env
@@ -474,6 +474,7 @@ def test_conversation_prompt_uses_public_identity(env):
     Orchestrator(settings, store, llm).answer(ChatRequest(message="что ты умеешь"))
     prompt, _ = llm.chat_calls[0]
     assert "Ты Веда" in prompt
+    assert "Veda V4.2" in prompt
     assert settings.llm_model not in prompt
 
 
